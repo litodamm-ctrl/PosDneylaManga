@@ -1,52 +1,84 @@
 # D’Neyla Manga · POS
 
-Código fuente del POS privado de Manga, desarrollado con React, TypeScript, Vinext y Cloudflare D1 en ChatGPT Sites. Sigue en modo de prueba y emite recibos internos; no es facturación electrónica.
+Punto de venta privado de D’Neyla Manga, hecho con Next.js, React y TypeScript, y desplegado en **Netlify** con base de datos Postgres. Sigue en modo de prueba y emite recibos internos. No es facturación electrónica.
 
 ## Funciones
 
-- Catálogo de 105 referencias con fotos disponibles de la web de D’Neyla.
+- Catálogo de 105 referencias con las fotos disponibles en la web de D’Neyla.
 - Vitrina «Más vendidos» y productos ingresados al inventario.
-- Venta con efectivo, datáfono, transferencia y pagos combinados.
-- Inventario negativo permitido y entradas posteriores para ajustar el saldo.
-- Compras de productos e ingreso al inventario.
+- Venta con efectivo, datáfono, transferencia o pagos combinados.
+- Se permite inventario negativo, y las entradas posteriores ajustan el saldo.
+- Compras de productos con ingreso al inventario.
 - Apertura y cierre de caja con ventas por medio de pago, total, efectivo esperado y diferencia.
-- Usuarios internos comercial y administrativo, además del acceso privado de ChatGPT.
-- Recibos térmicos de 80 mm o 58 mm, con altura calculada según su contenido. La preferencia de ancho se recuerda en el navegador.
+- Usuarios internos `comercial` y `administrativo`.
+- Recibos térmicos de 80 mm o 58 mm.
 - Pedidos, administración, exportaciones e importación Loggro.
 
-## Subir a GitHub
+## Publicar en Netlify
 
-1. Descomprime el ZIP.
-2. Crea un repositorio, preferiblemente privado.
-3. Sube el contenido completo de la carpeta, incluidos `.gitignore` y `.openai/hosting.json`.
-4. No subas contraseñas, archivos `.env`, `.dev.vars`, bases de datos ni `node_modules`.
+1. En Netlify, entra a **Add new project → Import an existing project → GitHub** y elige este repositorio. Netlify toma la configuración de `netlify.toml` (Next.js, Node 22), así que no hay que cambiar nada en la configuración de build.
+2. En **Project configuration → Environment variables**, agrega:
 
-GitHub almacena el código. **Subirlo a GitHub no despliega la aplicación ni copia los clientes, ventas, facturas de compra, inventarios actuales o usuarios de la base de datos.** Estos datos permanecen en D1 del sitio publicado. El JSON del catálogo incluido es la plantilla inicial, no el inventario actual.
+   | Variable | Para qué sirve |
+   |---|---|
+   | `POS_CLAVE_COMERCIAL` | Clave temporal del usuario `comercial` |
+   | `POS_CLAVE_ADMINISTRATIVO` | Clave temporal del usuario `administrativo` |
+   | `LOGGRO_IMPORT_KEY` | *(Opcional)* Clave de 32 caracteres o más para la importación protegida de Loggro |
 
-No es un sitio estático para GitHub Pages. El proyecto usa funciones de servidor, autenticación de ChatGPT Sites y D1. Para alojarlo fuera de Sites se debe configurar el entorno de Cloudflare y adaptar la autenticación y los enlaces de despliegue. No se incluyen credenciales ni una base de datos exportada.
+   Las claves temporales solo se usan para crear los usuarios la primera vez. En el primer ingreso, el POS obliga a cambiarlas por una clave personal de al menos 12 caracteres. Las variables nunca sobrescriben a un usuario que ya existe.
 
-## Desarrollo
+3. Haz deploy. Al detectar `@netlify/database`, Netlify crea la base de datos Postgres (**Netlify Database**) y aplica la migración de `netlify/database/migrations/` antes de publicar.
+4. Abre el sitio, ingresa con `comercial` o `administrativo` y la clave temporal, y define la clave definitiva.
 
-Requisitos: Node.js >=22.13 y pnpm 11.25.0 (versiones declaradas en package.json).
+### Si tu cuenta de Netlify no tiene Netlify Database
+
+Netlify Database requiere un plan por créditos. Si el deploy falla con `database feature not available for this account`, puedes usar cualquier otro Postgres, por ejemplo Supabase:
+
+1. Crea un proyecto en Supabase y copia la cadena de conexión (**Connect → Transaction pooler**).
+2. En Netlify, agrega la variable `DATABASE_URL` con esa cadena.
+3. Quita `@netlify/database` del `package.json` (`npm uninstall @netlify/database`) y haz push.
+
+Con `DATABASE_URL`, las tablas se crean solas la primera vez que el POS se conecta.
+
+### Otras variables opcionales
+
+- `POS_INITIAL_USERS`: alternativa a las claves en texto. Es un JSON con la clave ya cifrada; puede ser el mismo valor que tenía el sitio en ChatGPT Sites, o puedes generarlo con `npm run usuarios -- comercial=ClaveTemporal1 administrativo=ClaveTemporal2`.
+- `POS_OWNER`: identificador de la caja (por defecto `dneyla-manga`). Cámbialo solo si quieres separar los datos de otra sede que use la misma base.
+
+## Seguridad y datos
+
+- El acceso es con los usuarios del POS: sesiones de 8 horas, claves cifradas con PBKDF2 y bloqueo de 15 minutos después de 5 intentos fallidos. La capa de login de ChatGPT ya no existe; si quieres una barrera adicional, activa la protección por contraseña del sitio en Netlify.
+- **Los datos del sitio en ChatGPT Sites (ventas, inventario, usuarios) no se copian.** El POS en Netlify arranca con el catálogo inicial. Para cargar inventario puedes usar la importación de Loggro.
+- Cada *deploy preview* de Netlify recibe una copia de la base de producción. Esas URLs pueden contener datos reales, así que no las compartas.
+- No subas contraseñas, archivos `.env` ni cadenas de conexión al repositorio.
+
+## Desarrollo local
+
+Requisitos: Node.js 22.13 o superior.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm dev
+npm install
+# Opción A: con Netlify CLI (levanta un Postgres local)
+netlify dev
+netlify database migrations apply
+# Opción B: con cualquier Postgres
+DATABASE_URL=postgres://usuario:clave@localhost:5432/pos POS_CLAVE_COMERCIAL=temporal123 POS_CLAVE_ADMINISTRATIVO=temporal456 npm run dev
 ```
 
-Los accesos protegidos necesitan la configuración de identidad y base de datos del entorno. La configuración de desarrollo no constituye autenticación de producción.
+Comprobaciones:
 
 ```sh
-pnpm exec tsc --noEmit
-pnpm build
+npm run typecheck
+npm test
+npm run build
 ```
 
-Las migraciones están en `drizzle/`. En Sites se aplican al publicar. La variable secreta `POS_INITIAL_USERS` configura usuarios iniciales con hashes en el servidor; no contiene contraseñas en este repositorio. `LOGGRO_IMPORT_KEY` es necesaria solo para la importación protegida. No desactives los controles de autenticación al trasladar el proyecto.
+Para cambiar el esquema, crea una migración nueva en `netlify/database/migrations/` (con un número mayor) y actualiza `db/schema.ts`. No edites las migraciones que ya se aplicaron.
 
 ## Impresora POS
 
-En el recibo selecciona 80 mm o 58 mm. En el diálogo del navegador selecciona la impresora térmica, el mismo ancho de papel, escala 100 %, sin márgenes ni encabezados/pies de página. La web no puede seleccionar la impresora ni cambiar su controlador automáticamente. La impresión física depende del controlador y requiere una prueba en el equipo del local.
+En el recibo, elige 80 mm o 58 mm. En el diálogo de impresión del navegador, selecciona la impresora térmica con el mismo ancho de papel, escala al 100 %, sin márgenes y sin encabezados ni pies de página. La web no puede elegir la impresora ni cambiar su controlador automáticamente, así que la impresión física debe probarse en el equipo del local.
 
-## Datos y operación
+## Operación
 
-La aplicación guarda el estado en D1 mediante revisión de concurrencia y claves de idempotencia para evitar duplicados. El sitio de Manga tiene datos separados de Centro. Conserva copias verificadas antes de migrar de entorno. El stock inicial del catálogo está pendiente de conteo; los precios deben revisarse para Manga antes del uso operativo.
+El estado de la caja se guarda en Postgres con control de revisiones y claves de idempotencia para evitar ventas duplicadas. El stock inicial del catálogo está pendiente de conteo, y hay que revisar los precios para Manga antes de usar el POS en operación.
