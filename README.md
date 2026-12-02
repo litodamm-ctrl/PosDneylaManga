@@ -18,12 +18,12 @@ Punto de venta privado de D’Neyla para sus dos sedes. Está hecho con Next.js,
 
 1. Crea un proyecto en Supabase (puede ser uno nuevo, por ejemplo «dneyla-pos») o usa uno existente. Las tablas del POS empiezan por `pos_` y quedan protegidas con RLS.
 2. Abre **SQL Editor → New query**, pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) y dale **Run**.
-3. En otra consulta, crea los usuarios con claves temporales de al menos 12 caracteres:
+3. En otra consulta, crea los usuarios. Con `null` en la clave, Supabase genera una clave temporal y la muestra en el resultado. También puedes escribir tu propia clave temporal, de al menos 12 caracteres:
 
    ```sql
-   select pos_admin.crear_usuario('manga',          'CLAVE-TEMPORAL-1', 'comercial', 'manga');
-   select pos_admin.crear_usuario('centro',         'CLAVE-TEMPORAL-2', 'comercial', 'centro');
-   select pos_admin.crear_usuario('administrativo', 'CLAVE-TEMPORAL-3', 'administrativo');
+   select pos_admin.crear_usuario('manga',          null, 'comercial', 'manga')
+   union all select pos_admin.crear_usuario('centro',         null, 'comercial', 'centro')
+   union all select pos_admin.crear_usuario('administrativo', null, 'administrativo');
    ```
 
    Los usuarios aparecen en **Authentication → Users**, y su rol y sede en la tabla `pos_usuarios`. En el primer ingreso, cada persona debe cambiar la clave temporal por una propia.
@@ -47,7 +47,7 @@ La clave secreta de Supabase solo la usa el servidor (las funciones de Netlify) 
 
 | Para… | Haz esto |
 |---|---|
-| Agregar un empleado | `select pos_admin.crear_usuario('nombre', 'ClaveTemporal123', 'comercial', 'manga');` |
+| Agregar un empleado | `select pos_admin.crear_usuario('nombre', null, 'comercial', 'manga');` (la clave temporal sale en el resultado) |
 | Restablecer una clave olvidada | `select pos_admin.restablecer_clave('manga', 'ClaveTemporalNueva1');` |
 | Bloquear el acceso a alguien | Table Editor → `pos_usuarios` → `activo` = false |
 | Cambiar a alguien de sede | Table Editor → `pos_usuarios` → `sede` (`manga` o `centro`) |

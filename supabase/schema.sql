@@ -59,8 +59,9 @@ revoke all on schema pos_admin from public, anon, authenticated, service_role;
 
 -- Crea (o actualiza) una persona del POS con una clave temporal.
 -- La persona debe cambiar la clave en su primer ingreso.
+-- Si no das clave (null), se genera una al azar y aparece en el resultado.
 -- Ejemplos:
---   select pos_admin.crear_usuario('manga', 'ClaveTemporal1', 'comercial', 'manga');
+--   select pos_admin.crear_usuario('manga', null, 'comercial', 'manga');
 --   select pos_admin.crear_usuario('administrativo', 'ClaveTemporal3', 'administrativo');
 -- El correo es opcional; si no lo das se usa <usuario>@pos.dneyla.local (no se envían correos).
 create or replace function pos_admin.crear_usuario(
@@ -78,9 +79,10 @@ as $$
 declare
   v_usuario text := lower(btrim(p_usuario));
   v_email text := lower(btrim(coalesce(nullif(btrim(p_email), ''), lower(btrim(p_usuario)) || '@pos.dneyla.local')));
+  v_clave text := coalesce(p_clave, 'Tmp-' || translate(encode(extensions.gen_random_bytes(9), 'base64'), '+/=', 'kxq'));
   v_id uuid;
 begin
-  if length(coalesce(p_clave, '')) < 12 then
+  if length(v_clave) < 12 then
     raise exception 'La clave temporal debe tener al menos 12 caracteres';
   end if;
   select id into v_id from auth.users where lower(email) = v_email limit 1;
@@ -92,7 +94,7 @@ begin
       confirmation_token, recovery_token, email_change_token_new, email_change
     ) values (
       '00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
-      extensions.crypt(p_clave, extensions.gen_salt('bf')), now(),
+      extensions.crypt(v_clave, extensions.gen_salt('bf')), now(),
       '{"provider":"email","providers":["email"]}'::jsonb, jsonb_build_object('pos_usuario', v_usuario), now(), now(),
       '', '', '', ''
     );
@@ -100,7 +102,7 @@ begin
     values (v_id::text, v_id, jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true), 'email', now(), now(), now());
   else
     update auth.users
-       set encrypted_password = extensions.crypt(p_clave, extensions.gen_salt('bf')),
+       set encrypted_password = extensions.crypt(v_clave, extensions.gen_salt('bf')),
            email_confirmed_at = coalesce(email_confirmed_at, now()),
            updated_at = now()
      where id = v_id;
@@ -110,7 +112,8 @@ begin
   on conflict (usuario) do update
     set email = excluded.email, rol = excluded.rol, sede = excluded.sede, debe_cambiar = true, activo = true;
   delete from public.pos_sessions where usuario = v_usuario;
-  return format('Usuario %s listo: %s, %s', v_usuario, p_rol, coalesce(nullif(btrim(p_sede), ''), 'todas las sedes'));
+  return format('Usuario %s listo: %s, %s. Clave temporal: %s', v_usuario, p_rol, coalesce(nullif(btrim(p_sede), ''), 'todas las sedes'),
+                case when p_clave is null then v_clave else '(la que escribiste)' end);
 end;
 $$;
 revoke all on function pos_admin.crear_usuario(text, text, text, text, text) from public, anon, authenticated, service_role;
