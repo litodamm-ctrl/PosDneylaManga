@@ -1,81 +1,79 @@
-import {getDb, type Db} from './db';
+import {authClient, check, db} from './supabase';
 import type {Role} from './permissions';
+import {SEDES, isSede, type Sede, type SedeId} from './sedes';
 
-// Antes la app vivía detrás del login de ChatGPT Sites y cada usuario de ChatGPT
-// tenía su propia caja. En Netlify el acceso es solo con los usuarios del POS
-// (comercial y administrativo), y todos comparten la caja de esta sede.
-export const OWNER = process.env.POS_OWNER?.trim() || 'dneyla-manga';
-export const USERNAMES = ['comercial', 'administrativo'] as const;
+// Acceso al POS:
+// - Las claves viven en Supabase Auth (Authentication → Users).
+// - La tabla pos_usuarios dice qué rol tiene cada persona y a qué sede pertenece.
+//   Un usuario comercial trabaja en una sola sede; el administrativo sin sede ve todas.
+// - Tras validar la clave, el POS abre su propia sesión de 8 horas en una cookie HttpOnly.
 
 export const cookieName = '__Host-dneyla-pos';
-export const cookie = (token: string, age = 28800) => `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+export const SESSION_MS = 8 * 60 * 60 * 1000;
+export const cookie = (token: string, age = SESSION_MS / 1000) => `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
+
+export type PosUser = {usuario: string; email: string; rol: Role; sede: SedeId | null; debe_cambiar: boolean; activo: boolean};
+const USER_COLUMNS = 'usuario,email,rol,sede,debe_cambiar,activo';
+
 export async function hash(text: string) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(v => v.toString(16).padStart(2, '0')).join('');
 }
-export async function passwordHash(password: string, salt: string) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  return [...new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 100000, hash: 'SHA-256'}, key, 256))].map(v => v.toString(16).padStart(2, '0')).join('');
-}
-export function equal(a: string, b: string) {
-  let d = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return d === 0;
-}
 
-type SeedUser = {username: string; role: Role; salt: string; hash: string};
-
-/** Usuarios iniciales desde variables de entorno. Nunca sobrescribe usuarios existentes. */
-async function initialUsers(): Promise<SeedUser[]> {
-  const users: SeedUser[] = [];
-  const config = process.env.POS_INITIAL_USERS;
-  if (config) {
-    for (const u of JSON.parse(config) as SeedUser[]) {
-      if (USERNAMES.includes(u.username as Role) && typeof u.salt === 'string' && typeof u.hash === 'string') users.push({...u, role: USERNAMES.includes(u.role) ? u.role : (u.username as Role)});
-    }
-  }
-  const plain: Record<Role, string | undefined> = {
-    comercial: process.env.POS_CLAVE_COMERCIAL,
-    administrativo: process.env.POS_CLAVE_ADMINISTRATIVO,
-  };
-  for (const username of USERNAMES) {
-    const password = plain[username];
-    if (!password || users.some(u => u.username === username)) continue;
-    const salt = crypto.randomUUID();
-    users.push({username, role: username, salt, hash: await passwordHash(password, salt)});
-  }
-  return users;
+/** Busca por usuario («manga») o por correo. */
+export async function findUser(login: string): Promise<PosUser | null> {
+  const id = login.toLowerCase().trim();
+  if (!id || id.length > 254) return null;
+  const column = id.includes('@') ? 'email' : 'usuario';
+  return check(await db().from('pos_usuarios').select(USER_COLUMNS).eq(column, id).maybeSingle()) as PosUser | null;
 }
 
-let seeded: Promise<void> | null = null;
-function seedUsers(db: Db) {
-  seeded ??= (async () => {
-    for (const u of await initialUsers()) {
-      await db.query('INSERT INTO pos_users(owner,username,role,salt,hash,must_change) VALUES($1,$2,$3,$4,$5,1) ON CONFLICT (owner,username) DO NOTHING', [OWNER, u.username, u.role, u.salt, u.hash]);
-    }
-  })().catch(error => {
-    seeded = null;
-    throw error;
-  });
-  return seeded;
+export async function anyUser() {
+  const rows = check(await db().from('pos_usuarios').select('usuario').limit(1)) as unknown[];
+  return rows.length > 0;
 }
 
-export async function authContext() {
-  const db = await getDb();
-  await seedUsers(db);
-  return {owner: OWNER, db};
+/** Sedes que puede ver el usuario. */
+export function sedesFor(user: PosUser): Sede[] {
+  if (user.sede) return SEDES.filter(s => s.id === user.sede);
+  return user.rol === 'administrativo' ? [...SEDES] : [];
+}
+
+/** La sede pedida si el usuario tiene acceso; si no, su primera sede. */
+export function resolveSede(user: PosUser, requested: unknown): SedeId | null {
+  const allowed = sedesFor(user);
+  if (isSede(requested) && allowed.some(s => s.id === requested)) return requested;
+  return allowed[0]?.id ?? null;
+}
+
+/** Verifica la clave contra Supabase Auth. Devuelve el id del usuario de Auth o el código de error. */
+export async function verifyPassword(email: string, password: string): Promise<{ok: true; userId: string} | {ok: false; status: number}> {
+  const client = authClient();
+  const {data, error} = await client.auth.signInWithPassword({email, password});
+  if (error || !data.user) return {ok: false, status: error?.status ?? 401};
+  // No usamos la sesión de Supabase: la cerramos para no dejar tokens vivos.
+  await client.auth.signOut({scope: 'local'}).catch(() => undefined);
+  return {ok: true, userId: data.user.id};
 }
 
 export function sessionToken(req: Request) {
   return req.headers.get('cookie')?.split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 }
 
-export async function session(req: Request, c: Awaited<ReturnType<typeof authContext>>) {
+export async function createSession(usuario: string) {
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  const now = Date.now();
+  check(await db().from('pos_sessions').delete().lt('expires', now));
+  check(await db().from('pos_sessions').insert({token: await hash(token), usuario, expires: now + SESSION_MS}));
+  return token;
+}
+
+export async function session(req: Request): Promise<PosUser | null> {
   const token = sessionToken(req);
   if (!token) return null;
-  return (await c.db.first<{username: string; role: Role; must_change: number}>(
-    'SELECT u.username,u.role,u.must_change FROM pos_sessions s JOIN pos_users u ON u.owner=s.owner AND u.username=s.username WHERE s.token=$1 AND s.owner=$2 AND s.expires>$3',
-    [await hash(token), c.owner, Date.now()],
-  )) ?? null;
+  const row = check(await db().from('pos_sessions').select('usuario').eq('token', await hash(token)).gt('expires', Date.now()).maybeSingle()) as {usuario: string} | null;
+  if (!row) return null;
+  const user = await findUser(row.usuario);
+  return user?.activo ? user : null;
 }
 
 /** Acepta solo peticiones del mismo sitio (protección CSRF básica). */

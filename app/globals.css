@@ -30,3 +30,5 @@
 #receipt.thermal-receipt .receipt-divider{border-color:black;margin:3mm 0}
 .receipt-print-controls .muted{font-size:14px;line-height:1.5;margin-bottom:16px}
 @media print{html,body,.app{margin:0!important;padding:0!important;min-height:0!important;height:auto!important}.modal-backdrop>.modal{min-height:0!important;border-radius:0!important}.modal>#receipt.thermal-receipt{max-width:none!important;box-sizing:border-box}.receipt-print-controls{display:none!important}}
+
+.sede-switch{display:flex;flex-direction:column;gap:6px;margin:-17px 7px 25px;font-size:9px;letter-spacing:1.2px;color:#a39a9b;text-transform:uppercase}.sede-switch select{padding:9px 10px;font-size:12px;letter-spacing:0;text-transform:none;color:var(--dark);background:#fcf8f5}

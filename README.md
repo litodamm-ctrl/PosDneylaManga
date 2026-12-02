@@ -1,68 +1,74 @@
-# D’Neyla Manga · POS
+# D’Neyla · POS (Manga y Centro Histórico)
 
-Punto de venta privado de D’Neyla Manga, hecho con Next.js, React y TypeScript, y desplegado en **Netlify** con base de datos Postgres. Sigue en modo de prueba y emite recibos internos. No es facturación electrónica.
+Punto de venta privado de D’Neyla para sus dos sedes. Está hecho con Next.js, React y TypeScript, se publica en **Netlify** y guarda los datos y las claves en **Supabase**. Sigue en modo de prueba y emite recibos internos. No es facturación electrónica.
 
 ## Funciones
 
+- Dos sedes, **Manga** y **Centro Histórico**, cada una con su propia caja, inventario, ventas, compras y pedidos.
+- Usuario comercial por sede: solo ve y opera su sede.
+- Usuario administrativo: cambia de sede desde el menú lateral («Ver sede») y revisa y opera las dos.
 - Catálogo de 105 referencias con las fotos disponibles en la web de D’Neyla.
-- Vitrina «Más vendidos» y productos ingresados al inventario.
-- Venta con efectivo, datáfono, transferencia o pagos combinados.
-- Se permite inventario negativo, y las entradas posteriores ajustan el saldo.
-- Compras de productos con ingreso al inventario.
-- Apertura y cierre de caja con ventas por medio de pago, total, efectivo esperado y diferencia.
-- Usuarios internos `comercial` y `administrativo`.
+- Venta con efectivo, datáfono, transferencia o pagos combinados. Apertura y cierre de caja con diferencia de efectivo.
+- Compras con ingreso al inventario, pedidos, administración, exportaciones e importación de Loggro.
 - Recibos térmicos de 80 mm o 58 mm.
-- Pedidos, administración, exportaciones e importación Loggro.
 
-## Publicar en Netlify
+## Puesta en marcha
 
-1. En Netlify, entra a **Add new project → Import an existing project → GitHub** y elige este repositorio. Netlify toma la configuración de `netlify.toml` (Next.js, Node 22), así que no hay que cambiar nada en la configuración de build.
+### 1. Supabase
+
+1. Crea un proyecto en Supabase (puede ser uno nuevo, por ejemplo «dneyla-pos») o usa uno existente. Las tablas del POS empiezan por `pos_` y quedan protegidas con RLS.
+2. Abre **SQL Editor → New query**, pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) y dale **Run**.
+3. En otra consulta, crea los usuarios con claves temporales de al menos 12 caracteres:
+
+   ```sql
+   select pos_admin.crear_usuario('manga',          'CLAVE-TEMPORAL-1', 'comercial', 'manga');
+   select pos_admin.crear_usuario('centro',         'CLAVE-TEMPORAL-2', 'comercial', 'centro');
+   select pos_admin.crear_usuario('administrativo', 'CLAVE-TEMPORAL-3', 'administrativo');
+   ```
+
+   Los usuarios aparecen en **Authentication → Users**, y su rol y sede en la tabla `pos_usuarios`. En el primer ingreso, cada persona debe cambiar la clave temporal por una propia.
+
+### 2. Netlify
+
+1. Entra a **Add new project → Import an existing project → GitHub** y elige este repositorio. Netlify toma la configuración de `netlify.toml`.
 2. En **Project configuration → Environment variables**, agrega:
 
-   | Variable | Para qué sirve |
+   | Variable | Dónde se encuentra en Supabase |
    |---|---|
-   | `POS_CLAVE_COMERCIAL` | Clave temporal del usuario `comercial` |
-   | `POS_CLAVE_ADMINISTRATIVO` | Clave temporal del usuario `administrativo` |
-   | `LOGGRO_IMPORT_KEY` | *(Opcional)* Clave de 32 caracteres o más para la importación protegida de Loggro |
+   | `SUPABASE_URL` | Project Settings → API → Project URL |
+   | `SUPABASE_SECRET_KEY` | Project Settings → API Keys → **Secret keys** (`sb_secret_…`). Márcala como secreta. Si el proyecto solo tiene las claves antiguas, dale a «Create new API keys»: la `service_role` deja de funcionar a finales de 2026. |
+   | `LOGGRO_IMPORT_KEY` | *(Opcional)* Una clave tuya de 32 caracteres o más para la importación protegida de Loggro |
 
-   Las claves temporales solo se usan para crear los usuarios la primera vez. En el primer ingreso, el POS obliga a cambiarlas por una clave personal de al menos 12 caracteres. Las variables nunca sobrescriben a un usuario que ya existe.
+3. Haz deploy, entra con `manga`, `centro` o `administrativo` y la clave temporal, y define la clave definitiva.
 
-3. Haz deploy. Al detectar `@netlify/database`, Netlify crea la base de datos Postgres (**Netlify Database**) y aplica la migración de `netlify/database/migrations/` antes de publicar.
-4. Abre el sitio, ingresa con `comercial` o `administrativo` y la clave temporal, y define la clave definitiva.
+La clave secreta de Supabase solo la usa el servidor (las funciones de Netlify) y nunca llega al navegador.
 
-### Si tu cuenta de Netlify no tiene Netlify Database
+## Administrar usuarios (en Supabase)
 
-Netlify Database requiere un plan por créditos. Si el deploy falla con `database feature not available for this account`, puedes usar cualquier otro Postgres, por ejemplo Supabase:
+| Para… | Haz esto |
+|---|---|
+| Agregar un empleado | `select pos_admin.crear_usuario('nombre', 'ClaveTemporal123', 'comercial', 'manga');` |
+| Restablecer una clave olvidada | `select pos_admin.restablecer_clave('manga', 'ClaveTemporalNueva1');` |
+| Bloquear el acceso a alguien | Table Editor → `pos_usuarios` → `activo` = false |
+| Cambiar a alguien de sede | Table Editor → `pos_usuarios` → `sede` (`manga` o `centro`) |
+| Dar acceso a las dos sedes | `rol` = `administrativo` y `sede` vacía |
 
-1. Crea un proyecto en Supabase y copia la cadena de conexión (**Connect → Transaction pooler**).
-2. En Netlify, agrega la variable `DATABASE_URL` con esa cadena.
-3. Quita `@netlify/database` del `package.json` (`npm uninstall @netlify/database`) y haz push.
-
-Con `DATABASE_URL`, las tablas se crean solas la primera vez que el POS se conecta.
-
-### Otras variables opcionales
-
-- `POS_INITIAL_USERS`: alternativa a las claves en texto. Es un JSON con la clave ya cifrada; puede ser el mismo valor que tenía el sitio en ChatGPT Sites, o puedes generarlo con `npm run usuarios -- comercial=ClaveTemporal1 administrativo=ClaveTemporal2`.
-- `POS_OWNER`: identificador de la caja (por defecto `dneyla-manga`). Cámbialo solo si quieres separar los datos de otra sede que use la misma base.
+El usuario también puede entrar con su correo. Si no se da uno, `crear_usuario` usa `<usuario>@pos.dneyla.local`, que no envía correos. Las funciones de `pos_admin` solo se pueden ejecutar desde el SQL Editor y no están expuestas en la API.
 
 ## Seguridad y datos
 
-- El acceso es con los usuarios del POS: sesiones de 8 horas, claves cifradas con PBKDF2 y bloqueo de 15 minutos después de 5 intentos fallidos. La capa de login de ChatGPT ya no existe; si quieres una barrera adicional, activa la protección por contraseña del sitio en Netlify.
-- **Los datos del sitio en ChatGPT Sites (ventas, inventario, usuarios) no se copian.** El POS en Netlify arranca con el catálogo inicial. Para cargar inventario puedes usar la importación de Loggro.
-- Cada *deploy preview* de Netlify recibe una copia de la base de producción. Esas URLs pueden contener datos reales, así que no las compartas.
-- No subas contraseñas, archivos `.env` ni cadenas de conexión al repositorio.
+- Las claves viven en Supabase Auth. El POS abre su propia sesión de 8 horas en una cookie HttpOnly y bloquea durante 15 minutos después de 5 intentos fallidos.
+- Las tablas `pos_*` tienen RLS sin políticas, así que la clave pública de Supabase (publishable o anon) no puede leerlas.
+- **Los datos del sitio en ChatGPT Sites no se copian.** Cada sede arranca con el catálogo inicial. Para cargar la información de Loggro de una sede, envía el archivo a `/api/import-loggro?sede=manga` o `?sede=centro`, con el encabezado `X-Import-Key`.
+- No subas claves ni archivos `.env` al repositorio.
 
 ## Desarrollo local
 
-Requisitos: Node.js 22.13 o superior.
+Requisitos: Node.js 22.13 o superior y un proyecto de Supabase con `supabase/schema.sql` ya aplicado.
 
 ```sh
 npm install
-# Opción A: con Netlify CLI (levanta un Postgres local)
-netlify dev
-netlify database migrations apply
-# Opción B: con cualquier Postgres
-DATABASE_URL=postgres://usuario:clave@localhost:5432/pos POS_CLAVE_COMERCIAL=temporal123 POS_CLAVE_ADMINISTRATIVO=temporal456 npm run dev
+SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SECRET_KEY=sb_secret_... npm run dev
 ```
 
 Comprobaciones:
@@ -73,12 +79,10 @@ npm test
 npm run build
 ```
 
-Para cambiar el esquema, crea una migración nueva en `netlify/database/migrations/` (con un número mayor) y actualiza `db/schema.ts`. No edites las migraciones que ya se aplicaron.
-
 ## Impresora POS
 
-En el recibo, elige 80 mm o 58 mm. En el diálogo de impresión del navegador, selecciona la impresora térmica con el mismo ancho de papel, escala al 100 %, sin márgenes y sin encabezados ni pies de página. La web no puede elegir la impresora ni cambiar su controlador automáticamente, así que la impresión física debe probarse en el equipo del local.
+En el recibo, elige 80 mm o 58 mm. En el diálogo de impresión del navegador, selecciona la impresora térmica con el mismo ancho de papel, escala al 100 %, sin márgenes y sin encabezados ni pies de página. La impresión física debe probarse en el equipo de cada sede.
 
 ## Operación
 
-El estado de la caja se guarda en Postgres con control de revisiones y claves de idempotencia para evitar ventas duplicadas. El stock inicial del catálogo está pendiente de conteo, y hay que revisar los precios para Manga antes de usar el POS en operación.
+El estado de cada caja se guarda en Supabase con control de revisiones y claves de idempotencia para evitar ventas duplicadas. El stock inicial del catálogo está pendiente de conteo, y hay que revisar los precios de cada sede antes de operar.
