@@ -1,0 +1,7 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {canCommand,visibleState} from '../lib/permissions';
+import {initialState,applyCommand} from '../lib/pos';
+test('cashier can manage POS and inventory but not administration',()=>{for(const t of ['sale','open','close','order','order-status','product','stock-entry','import'])assert.equal(canCommand('comercial',t),true);for(const t of ['void','movement','admin-pay','admin-payroll','unknown'])assert.equal(canCommand('comercial',t),false);assert.equal(canCommand('administrativo','admin-payroll'),true);});
+test('cashier responses omit costs, historical imports, payroll and audit',()=>{const s=initialState();s.products[0].cost=4000;s.audit=[{id:'1',action:'Payroll',detail:'Private',date:'2026-11-03'}];s.processed={'private':{entityId:'secret'}};const v=visibleState(s,'comercial');assert.equal(v.products[0].cost,undefined);assert.equal(v.admin,undefined);assert.equal(v.loggro,undefined);assert.deepEqual(v.audit,[]);assert.deepEqual(v.processed,{});assert.equal(s.products[0].cost,4000);assert.equal(visibleState(s,'administrativo'),s);});
+test('cashier sees only current shift; audit records actual login',()=>{const s=applyCommand(initialState(),{type:'open',operator:'Caja',base:100,actor:'comercial'},crypto.randomUUID()).state;s.shifts.push({id:'old',opened:'2026-11-01',closed:'2026-11-01',operator:'Old',base:200});assert.equal(visibleState(s,'comercial').shifts.length,1);assert.equal(s.audit[0].actor,'comercial');});

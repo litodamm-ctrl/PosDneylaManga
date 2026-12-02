@@ -1,0 +1,26 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {Printer} from 'lucide-react';
+
+export default function ReceiptPrint(){
+ const [width,setWidth]=useState<80|58>(80);
+ useEffect(()=>{try{if(localStorage.getItem('dneyla-receipt-width')==='58')setWidth(58);}catch{}},[]);
+ useEffect(()=>{
+  const receipt=document.getElementById('receipt');
+  if(!receipt)return;
+  receipt.classList.add('thermal-receipt');
+  receipt.style.setProperty('--receipt-width',`${width}mm`);
+  const style=document.createElement('style');
+  document.head.appendChild(style);
+  const prepare=()=>{
+   // Explicit length pair: CSS does not accept “80mm auto”.
+   const height=Math.max(60,Math.ceil(receipt.getBoundingClientRect().height*25.4/96)+3);
+   style.textContent=`@page{size:${width}mm ${height}mm;margin:0}`;
+  };
+  prepare();
+  const observer=new ResizeObserver(prepare);observer.observe(receipt);
+  window.addEventListener('beforeprint',prepare);
+  return()=>{observer.disconnect();window.removeEventListener('beforeprint',prepare);style.remove();receipt.classList.remove('thermal-receipt');receipt.style.removeProperty('--receipt-width');};
+ },[width]);
+ return <div className="receipt-print-controls"><label className="field"><span>Papel de la impresora POS</span><select value={width} onChange={e=>{const next=e.target.value==='58'?58:80;setWidth(next);try{localStorage.setItem('dneyla-receipt-width',String(next));}catch{}}}><option value="80">Rollo de 80 mm</option><option value="58">Rollo de 58 mm</option></select></label><p className="muted">En la ventana de impresión, elige tu impresora POS y el mismo ancho de rollo. Usa escala 100 %, sin márgenes ni encabezados o pies de página.</p><button className="primary full" onClick={()=>window.print()}><Printer size={17}/>Imprimir recibo</button></div>;
+}

@@ -1,0 +1,52 @@
+import {z} from 'zod';
+import {day,expectedCash,openShift,type State,type Command} from './pos';
+export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de operación','Transporte','Publicidad','Mantenimiento','Otros'] as const;
+export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string};
+export type Account={id:string;name:string;opening:number;date:string};
+export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
+export type Recurring={id:string;vendor:string;category:string;description:string;amount:number;dueDay:number};
+export type Payroll={id:string;employee:string;month:string;gross:number;deductions:number;employer:number;billIds:string[];cancelled?:string};
+export type Admin={bills:Bill[];accounts:Account[];entries:Entry[];recurring:Recurring[];payroll:Payroll[];budgets:Record<string,number>;costs:Record<string,{amount:number;reference:string}>};
+export const emptyAdmin=():Admin=>({bills:[],accounts:[],entries:[],recurring:[],payroll:[],budgets:{},costs:{}});
+const amount=z.number().int().min(0).max(1e9),positive=amount.min(1),text=z.string().trim().min(1).max(200);
+const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T12:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;});
+const month=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const category=z.enum(categories);
+function check(v:unknown,msg:string):asserts v{if(!v)throw Error(msg);}
+export function balance(a:Admin,id:string){const acc=a.accounts.find(x=>x.id===id);return (acc?.opening||0)+a.entries.filter(x=>x.accountId===id).reduce((n,x)=>n+x.amount,0);}
+export function paid(a:Admin,billId:string){return -a.entries.filter(x=>x.billId===billId).reduce((n,x)=>n+x.amount,0);}
+export function outstanding(a:Admin,b:Bill){return b.cancelled?0:b.amount-paid(a,b.id);}
+export function adminCommand(s:State,c:Command,now:string):string|undefined{
+ const a=s.admin??=emptyAdmin(),id=()=>crypto.randomUUID();let entityId:string|undefined;
+ const dated=()=>{const d=date.parse(c.date);check(d<=day(now),'No puedes registrar un movimiento futuro.');return d;};
+ const bill=(b:Omit<Bill,'id'>)=>{check(b.due>=b.date,'El vencimiento debe ser posterior o igual a la fecha del gasto.');const v={...b,id:id()};a.bills.unshift(v);return v.id;};
+ const entry=(accountId:string,value:number,d:string,kind:string,reference:string,billId?:string)=>{
+  if(accountId==='pos'){const sh=openShift(s);check(sh,'Abre la caja para usar el efectivo del POS.');check(d===day(now),'Los movimientos de caja deben registrarse hoy.');check(value>=0||expectedCash(s,sh)>=-value,'Efectivo insuficiente en caja.');s.movements.unshift({id:id(),shiftId:sh.id,date:now,amount:Math.abs(value),reason:reference,type:value<0?'salida':'entrada'});}
+  else{const acc=a.accounts.find(x=>x.id===accountId);check(acc,'Cuenta no encontrada.');check(d>=acc.date,'La fecha es anterior al saldo inicial de la cuenta.');check(value>=0||balance(a,accountId)>=-value,'Saldo insuficiente en la cuenta.');}
+  const e:Entry={id:id(),date:d,accountId,amount:value,kind,reference,billId};a.entries.unshift(e);return e;
+ };
+ switch(c.type){
+ case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');entityId=bill(v);break;}
+ case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}
+ case 'admin-account':{const name=text.parse(c.name);check(!a.accounts.some(x=>x.name.toLowerCase()===name.toLowerCase()),'Ya existe esa cuenta.');entityId=id();a.accounts.push({id:entityId,name,opening:amount.parse(c.opening),date:dated()});break;}
+ case 'admin-pay':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');const value=positive.parse(c.amount),d=dated();check(d>=b.date,'El pago no puede ser anterior al gasto.');check(value<=outstanding(a,b),'El abono supera el saldo pendiente.');entityId=entry(text.parse(c.accountId),-value,d,'Pago',text.parse(c.reference),b.id).id;break;}
+ case 'admin-refund':{const e=a.entries.find(x=>x.id===c.id);check(e&&e.billId&&e.amount<0&&!e.reversed,'Pago no disponible para reintegro.');const d=dated();check(d>=e.date,'El reintegro no puede ser anterior al pago.');const r=entry(e.accountId,-e.amount,d,'Reintegro',text.parse(c.reference),e.billId);r.reverses=e.id;e.reversed=r.id;entityId=r.id;break;}
+ case 'admin-transfer':{const from=text.parse(c.from),to=text.parse(c.to);check(from!==to,'Selecciona dos cuentas distintas.');const value=positive.parse(c.amount),d=dated(),ref=text.parse(c.reference);entityId=entry(from,-value,d,'Traslado',ref).id;entry(to,value,d,'Traslado',ref);break;}
+ case 'admin-funding':{const kind=z.enum(['Aporte del propietario','Retiro del propietario']).parse(c.kind),v=positive.parse(c.amount);entityId=entry(text.parse(c.accountId),kind==='Retiro del propietario'?-v:v,dated(),kind,text.parse(c.reference)).id;break;}
+ case 'admin-recurring':{const v=z.object({vendor:text,category,description:text,amount:positive,dueDay:z.number().int().min(1).max(28)}).parse(c);entityId=id();a.recurring.push({...v,id:entityId});break;}
+ case 'admin-generate':{const m=month.parse(c.month);check(m<=day(now).slice(0,7),'Genera obligaciones del mes actual o anterior.');const r=a.recurring.find(x=>x.id===c.id);check(r,'Plantilla no encontrada.');const origin=`recurring:${r.id}:${m}`;check(!a.bills.some(x=>x.origin===origin),'Este gasto mensual ya fue generado.');entityId=bill({date:m+'-01',due:m+'-'+String(r.dueDay).padStart(2,'0'),category:r.category,vendor:r.vendor,reference:'',description:r.description,amount:r.amount,origin});break;}
+ case 'admin-payroll':{const v=z.object({employee:text,month,gross:positive,deductions:amount,employer:amount,due:date}).parse(c);check(v.month<=day(now).slice(0,7),'No registres una nómina de un mes futuro.');check(v.deductions<=v.gross,'Las deducciones superan el devengado.');check(!a.payroll.some(p=>!p.cancelled&&p.employee.toLowerCase()===v.employee.toLowerCase()&&p.month===v.month),'Ya existe una nómina para esta persona y mes.');const pid=id(),base={date:v.month+'-01',due:v.due,category:'Nómina',reference:'',origin:'payroll:'+pid};const billIds:string[]=[];
+  for(const [value,description,vendor] of [[v.gross-v.deductions,'Neto a pagar',v.employee],[v.deductions,'Deducciones por consignar',`Deducciones · ${v.employee}`],[v.employer,'Obligaciones del empleador',`Aportes · ${v.employee}`]] as const)if(value)billIds.push(bill({...base,amount:value,description:description+' · '+v.month,vendor}));
+  a.payroll.unshift({...v,id:pid,billIds});entityId=pid;break;}
+ case 'admin-payroll-cancel':{const p=a.payroll.find(x=>x.id===c.id);check(p&&!p.cancelled,'Nómina no disponible.');const bills=a.bills.filter(b=>p.billIds.includes(b.id));check(bills.every(b=>paid(a,b.id)===0),'Reintegra todos los pagos antes de anular la nómina.');const reason=text.parse(c.reason);p.cancelled=reason;for(const b of bills)b.cancelled=reason;entityId=p.id;break;}
+ case 'admin-budget':{const m=month.parse(c.month),cat=category.parse(c.category);a.budgets[m+'|'+cat]=amount.parse(c.amount);break;}
+ case 'admin-cost':{const m=month.parse(c.month),source=z.enum(['loggro','trial']).parse(c.source);a.costs[source+'|'+m]={amount:amount.parse(c.amount),reference:text.parse(c.reference)};break;}
+ default:throw Error('Acción administrativa no reconocida.');
+ }
+ s.audit.unshift({id:id(),date:now,action:c.type,detail:JSON.stringify({...c,actor:undefined}).slice(0,1500),actor:typeof c.actor==='string'?c.actor:undefined});return entityId;
+}
+export function report(s:State,m:string,source:'loggro'|'trial'){
+ const a=s.admin||emptyAdmin();const revenue=source==='loggro'?(s.loggro?.documents||[]).filter(x=>x.status==='Pagada'&&day(x.date).startsWith(m)).reduce((n,x)=>n+x.total,0):s.sales.filter(x=>!x.voided&&day(x.date).startsWith(m)).reduce((n,x)=>n+x.total,0);
+ const expenses=a.bills.filter(b=>!b.cancelled&&b.date.startsWith(m)).reduce((n,b)=>n+b.amount,0),cost=a.costs[source+'|'+m];
+ return {revenue,expenses,cost:cost?.amount,estimatedResult:cost?revenue-cost.amount-expenses:null,pending:a.bills.reduce((n,b)=>n+outstanding(a,b),0),payments:a.entries.filter(e=>e.billId&&e.date.startsWith(m)).reduce((n,e)=>n-e.amount,0)};
+}
