@@ -43,7 +43,14 @@ Punto de venta privado de D’Neyla para sus dos sedes. Está hecho con Next.js,
 
 La clave secreta de Supabase solo la usa el servidor (las funciones de Netlify) y nunca llega al navegador.
 
-## Administrar usuarios (en Supabase)
+## Administrar usuarios
+
+Desde el POS: entra con el usuario **administrativo general** (sin sede) → **Configuración → Usuarios del POS**. Ahí se crean usuarios (comercial de una sede, administrativo de una sede o administrativo general), se restablece la clave temporal y se activa o desactiva el acceso. La clave temporal se muestra una sola vez y se pide cambiarla al entrar.
+
+Un administrativo con sede (por ejemplo `angel`, solo Manga) ve la administración de esa sede y no puede ver la otra ni administrar usuarios.
+
+También se puede hacer en Supabase:
+
 
 | Para… | Haz esto |
 |---|---|
@@ -54,6 +61,10 @@ La clave secreta de Supabase solo la usa el servidor (las funciones de Netlify) 
 | Dar acceso a las dos sedes | `rol` = `administrativo` y `sede` vacía |
 
 El usuario también puede entrar con su correo. Si no se da uno, `crear_usuario` usa `<usuario>@pos.dneyla.local`, que no envía correos. Las funciones de `pos_admin` solo se pueden ejecutar desde el SQL Editor y no están expuestas en la API.
+
+## Copia de Loggro (Centro Histórico)
+
+En **Configuración → Copia de Loggro**, el administrativo carga primero la copia principal (catálogo, existencias y ventas) y luego los complementos (`"kind": "complemento"`): clientes, proveedores, gastos, cuadres de caja, detalle de productos por factura, compras y movimientos de inventario. Cada sección de un complemento reemplaza la anterior de su tipo; nada mueve la caja ni las existencias actuales. Los gastos quedan en Administración como pagados en Loggro.
 
 ## Seguridad y datos
 
