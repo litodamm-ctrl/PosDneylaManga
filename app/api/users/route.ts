@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
 import {sameOrigin, session, type PosUser} from '../../../lib/pos-auth';
 import {SEDES} from '../../../lib/sedes';
-import {temporaryPassword} from '../../../lib/users';
+import {temporaryPassword, validTemporary} from '../../../lib/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,9 +63,10 @@ async function setPassword(email: string, usuario: string, password: string) {
 
 const usuario = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,39}$/);
 const sede = z.enum(SEDES.map(s => s.id) as [string, ...string[]]);
+const temporary = z.string().max(72).optional().or(z.literal(''));
 const body = z.discriminatedUnion('action', [
-  z.object({action: z.literal('create'), usuario, rol: z.enum(['comercial', 'administrativo']), sede: sede.nullable(), email: z.string().trim().toLowerCase().email().max(254).optional().or(z.literal(''))}),
-  z.object({action: z.literal('reset'), usuario}),
+  z.object({action: z.literal('create'), usuario, rol: z.enum(['comercial', 'administrativo']), sede: sede.nullable(), email: z.string().trim().toLowerCase().email().max(254).optional().or(z.literal('')), password: temporary}),
+  z.object({action: z.literal('reset'), usuario, password: temporary}),
   z.object({action: z.literal('active'), usuario, activo: z.boolean()}),
 ]);
 
@@ -86,6 +87,7 @@ export async function POST(req: Request) {
     const raw = await req.text();
     if (raw.length > 5000) return json({error: 'Solicitud demasiado grande.'}, 413);
     const b = body.parse(JSON.parse(raw));
+    if ('password' in b && b.password && !validTemporary(b.password)) return json({error: 'La clave temporal debe tener entre 8 y 72 caracteres, sin espacios al inicio ni al final.'}, 400);
     const users = await list();
     const target = users.find(u => u.usuario === b.usuario);
 
@@ -94,7 +96,7 @@ export async function POST(req: Request) {
       if (b.rol === 'comercial' && !b.sede) return json({error: 'El usuario comercial necesita una sede.'}, 400);
       const email = b.email || `${b.usuario}@pos.dneyla.local`;
       if (users.some(u => u.email === email)) return json({error: 'Ese correo ya está asignado a otro usuario.'}, 409);
-      const temp = temporaryPassword();
+      const temp = b.password || temporaryPassword();
       await setPassword(email, b.usuario, temp);
       check(await db().from('pos_usuarios').insert({usuario: b.usuario, email, rol: b.rol, sede: b.sede, debe_cambiar: true, activo: true}));
       return json({ok: true, usuario: b.usuario, temporaryPassword: temp, users: await list()});
@@ -104,10 +106,11 @@ export async function POST(req: Request) {
     if (target.usuario === user.usuario) return json({error: 'Para tu propio usuario usa «Cambiar clave».'}, 400);
 
     if (b.action === 'reset') {
-      const temp = temporaryPassword();
+      const temp = b.password || temporaryPassword();
       await setPassword(target.email, target.usuario, temp);
       check(await db().from('pos_usuarios').update({debe_cambiar: true, activo: true}).eq('usuario', target.usuario));
       check(await db().from('pos_sessions').delete().eq('usuario', target.usuario));
+      check(await db().from('pos_login_attempts').delete().in('login', [target.usuario, target.email]));
       return json({ok: true, usuario: target.usuario, temporaryPassword: temp, users: await list()});
     }
 

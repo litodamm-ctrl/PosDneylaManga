@@ -57,7 +57,10 @@ export async function POST(req: Request) {
       return json({error: 'Usuario o clave incorrectos.'}, 401);
     }
     if (!user.activo) return json({error: 'Usuario o clave incorrectos.'}, 401);
-    const verified = await verifyPassword(user.email, b.password);
+    let verified = await verifyPassword(user.email, b.password);
+    // Copiar y pegar suele arrastrar un espacio al inicio o al final: se reintenta una vez sin él.
+    const trimmed = b.password.trim();
+    if (!verified.ok && verified.status !== 429 && trimmed && trimmed !== b.password) verified = await verifyPassword(user.email, trimmed);
     if (!verified.ok) {
       if (verified.status === 429) return json({error: 'Demasiados intentos. Espera unos minutos.'}, 429);
       return json({error: 'Usuario o clave incorrectos.'}, 401);
