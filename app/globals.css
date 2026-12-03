@@ -77,3 +77,4 @@
 /* Menú lateral en pantallas bajas (laptops): se desplaza y se compacta para que «Configuración» siempre quede a la vista. */
 .sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @media(max-height:860px){.sidebar{padding-top:18px;padding-bottom:12px}.sidebar .brand{margin-bottom:14px}.sidebar .branch{padding:9px 7px;margin-bottom:24px}.sidebar nav button{height:38px}.sidebar-bottom{padding-top:14px}.sidebar .pilot-card{display:none}.sidebar .profile{margin-top:6px;padding-top:12px}}
+.suppliers-panel td small{display:block;font-size:10px;color:#a38d98;margin-top:3px}.suppliers-panel tr.inactive td{opacity:.55}.supplier-form{border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0 18px;background:#fcf8f5}.supplier-form fieldset{border:0;padding:0;margin:0}.supplier-form .primary{margin-top:10px}

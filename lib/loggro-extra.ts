@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {day, type State} from './pos';
 import {emptyAdmin, type Bill} from './admin';
 import type {Purchase} from './purchases';
+import {mergeLoggroSuppliers, supplierDirectory} from './suppliers';
 
 // Complemento de la copia de Loggro: clientes, proveedores, gastos, cuadres de caja,
 // detalle de facturas, compras y movimientos de inventario. Se suma a la copia principal
@@ -97,7 +98,7 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
   const e = next.loggroExtra ?? emptyExtra();
   const done: string[] = [];
   if (x.customers) { e.customers = x.customers; done.push(`${x.customers.length} clientes`); }
-  if (x.suppliers) { e.suppliers = x.suppliers; done.push(`${x.suppliers.length} proveedores`); }
+  if (x.suppliers) { e.suppliers = x.suppliers; mergeLoggroSuppliers(next, x.suppliers, x.capturedAt); done.push(`${x.suppliers.length} proveedores`); }
   if (x.cashClosings) { e.cashClosings = x.cashClosings; done.push(`${x.cashClosings.length} cuadres de caja`); }
   if (x.movements) { e.movements = [...x.movements].sort((a, b) => b.date.localeCompare(a.date)); done.push(`${x.movements.length} movimientos de inventario`); }
   if (x.expenses) {
@@ -195,7 +196,7 @@ export function supplierRows(state: State): SupplierRow[] {
     if (!r) { r = {key, name: name.trim(), tradeName: '', document: '', email: '', phone: '', address: '', purchases: 0, purchasesTotal: 0, expenses: 0, expensesTotal: 0, last: ''}; rows.set(key, r); }
     return r;
   };
-  for (const s of state.loggroExtra?.suppliers ?? []) Object.assign(get(s.name), {name: s.name, tradeName: s.tradeName, document: s.document, email: s.email, phone: s.phone, address: s.address});
+  for (const s of supplierDirectory(state)) Object.assign(get(s.name), {name: s.name, tradeName: s.tradeName, document: s.document, email: s.email, phone: s.phone, address: s.address});
   for (const p of state.purchases ?? []) {
     if (p.cancelledAt || !p.vendor || p.vendor.startsWith('Sin proveedor')) continue;
     const r = get(p.vendor); r.purchases++; r.purchasesTotal += p.total; if (p.date > r.last) r.last = p.date; if (!r.document && p.taxId) r.document = p.taxId;
