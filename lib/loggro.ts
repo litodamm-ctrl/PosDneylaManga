@@ -15,12 +15,18 @@ export function validateSnapshot(value:unknown):LoggroSnapshot{
  if(paid.some(d=>Math.abs(d.payments.reduce((n,p)=>n+p.amount,0)-d.total)>.01))throw new Error('Los pagos no coinciden con los documentos.');
  return s;
 }
+/** Productos iniciales del catálogo web (o de demostración) que la copia de Loggro reemplaza. */
+export function isStarterProduct(p:{id:string;source?:string}){return p.id.startsWith('demo-')||p.source==='web';}
+function normalizeName(name:string){return name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/·/g,' ').replace(/\blibras?\b/g,'lb').replace(/\s+/g,' ').trim();}
 export function mergeSnapshot(state:State,snapshot:LoggroSnapshot):State{
  if(state.loggro)return state;
  const next=structuredClone(state);
  // Preserve any trial records; hide starter products instead of deleting their history.
- next.products=next.products.map(p=>p.id.startsWith('demo-')?{...p,active:false}:p);
- next.products.push(...snapshot.products.map(p=>({...p})));
+ const starters=next.products.filter(isStarterProduct);
+ next.products=next.products.map(p=>isStarterProduct(p)?{...p,active:false}:p);
+ // Reuse the web catalog photo when a Loggro product has the same name.
+ const photos=new Map(starters.filter(p=>p.image).map(p=>[normalizeName(p.name),p.image]));
+ next.products.push(...snapshot.products.map(p=>({...p,image:photos.get(normalizeName(p.name))??null})));
  next.loggro=snapshot;
  next.audit.unshift({id:`loggro-${snapshot.batchId}`,date:new Date().toISOString(),action:'Copia de Loggro importada',detail:`${snapshot.summary.products} productos · ${snapshot.summary.documents} documentos históricos. Sin movimientos de caja ni descuento de stock por ventas pasadas.`});
  return next;

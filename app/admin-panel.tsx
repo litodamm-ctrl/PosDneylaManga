@@ -3,11 +3,12 @@ import {useState,type FormEvent} from 'react';
 import {day,openShift,expectedCash,type State,type Command} from '../lib/pos';
 import {categories,emptyAdmin,balance,outstanding,report,type Bill} from '../lib/admin';
 import {csvText} from '../lib/csv';
+import SalesPerformance from './sales-performance';
 const money=(v:number)=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(v);
-type Props={data:State;busy:boolean;ready:boolean;act:(command:Command,message:string)=>Promise<unknown>};
-export default function AdminPanel({data,busy,ready,act}:Props){
+type Props={data:State;busy:boolean;ready:boolean;sede?:string;act:(command:Command,message:string)=>Promise<unknown>};
+export default function AdminPanel({data,busy,ready,sede='',act}:Props){
  const today=day(new Date().toISOString()),a=data.admin||emptyAdmin();
- const [tab,setTab]=useState('Panorama'),[month,setMonth]=useState(today.slice(0,7)),[source,setSource]=useState<'loggro'|'trial'>('loggro'),[form,setForm]=useState(''),[selected,setSelected]=useState<Bill|null>(null),[query,setQuery]=useState(''),[status,setStatus]=useState('Todos');
+ const [tab,setTab]=useState('Rendimiento'),[month,setMonth]=useState(today.slice(0,7)),[source,setSource]=useState<'loggro'|'trial'>('loggro'),[form,setForm]=useState(''),[selected,setSelected]=useState<Bill|null>(null),[query,setQuery]=useState(''),[status,setStatus]=useState('Todos');
  const r=report(data,month,source),disabled=busy||!ready,shift=openShift(data);
  const pending=a.bills.filter(b=>outstanding(a,b)>0).sort((x,y)=>x.due.localeCompare(y.due));
  const horizon=(days:number)=>new Date(new Date(today+'T12:00:00Z').getTime()+days*864e5).toISOString().slice(0,10);
@@ -22,8 +23,9 @@ export default function AdminPanel({data,busy,ready,act}:Props){
  const titles:Record<string,string>={bill:'Registrar gasto',pay:'Registrar abono',cancel:'Anular gasto sin pagos',account:'Crear cuenta',transfer:'Trasladar dinero',funding:'Aporte o retiro del propietario',recurring:'Crear gasto mensual',payroll:'Registrar nómina del mes',budget:'Presupuesto mensual',cost:'Costo de ventas verificado',refund:'Registrar reintegro'};
  return <section className="admin-area">
  <div className="admin-intro"><div><span className="eyebrow">CONTROL ADMINISTRATIVO</span><h2>Decisiones con cuentas claras</h2><p>Registra lo que debes, controla lo que pagas y revisa cada mes.</p></div><button className="primary" disabled={disabled} onClick={()=>start('bill')}>+ Registrar gasto</button></div>
- <div className="admin-tabs" role="tablist" aria-label="Administración">{['Panorama','Gastos y pagos','Recurrentes','Nómina','Cuentas','Informes'].map(t=><button role="tab" aria-selected={tab===t} className={tab===t?'active':''} key={t} onClick={()=>{setTab(t);setForm('');}}>{t}</button>)}</div>
- <div className="admin-filters"><label>Mes <input aria-label="Mes de análisis" type="month" value={month} onChange={e=>setMonth(e.target.value||today.slice(0,7))}/></label><label>Ventas de referencia <select value={source} onChange={e=>setSource(e.target.value as 'loggro'|'trial')}><option value="loggro">Histórico Loggro</option><option value="trial">Ventas del POS</option></select></label><button className="secondary" onClick={exportData}>Exportar gastos del mes</button></div>
+ <div className="admin-tabs" role="tablist" aria-label="Administración">{['Rendimiento','Panorama','Gastos y pagos','Recurrentes','Nómina','Cuentas','Informes'].map(t=><button role="tab" aria-selected={tab===t} className={tab===t?'active':''} key={t} onClick={()=>{setTab(t);setForm('');}}>{t}</button>)}</div>
+ {tab==='Rendimiento'&&<SalesPerformance data={data} sede={sede}/>}
+ {tab!=='Rendimiento'&&<div className="admin-filters"><label>Mes <input aria-label="Mes de análisis" type="month" value={month} onChange={e=>setMonth(e.target.value||today.slice(0,7))}/></label><label>Ventas de referencia <select value={source} onChange={e=>setSource(e.target.value as 'loggro'|'trial')}><option value="loggro">Histórico Loggro</option><option value="trial">Ventas del POS</option></select></label><button className="secondary" onClick={exportData}>Exportar gastos del mes</button></div>}
  <p className="setup-note">Los registros administrativos son de control interno. No se ejecutan transferencias bancarias. Las ventas de Loggro son una copia histórica y no actualizan las cuentas de este módulo.</p>
  {form&&<section className="panel admin-form" aria-label={titles[form]}><div className="panel-heading"><h2>{titles[form]}</h2><button className="secondary" disabled={busy} onClick={()=>setForm('')}>Cerrar</button></div>{selected&&<p>{selected.vendor} · {selected.description} · pendiente {money(outstanding(a,selected))}</p>}<form onSubmit={submit}><div className="form-grid">
  {form==='bill'&&<>{input('Fecha del gasto','date','date',today)}{input('Vencimiento','due','date',today)}{categorySelect}{input('Proveedor o tercero','vendor')}{input('Número de factura / soporte','reference','text','',false)}{input('Concepto','description')}{input('Valor total COP','amount','number')}</>}

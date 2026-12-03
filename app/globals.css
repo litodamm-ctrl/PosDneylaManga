@@ -32,3 +32,39 @@
 @media print{html,body,.app{margin:0!important;padding:0!important;min-height:0!important;height:auto!important}.modal-backdrop>.modal{min-height:0!important;border-radius:0!important}.modal>#receipt.thermal-receipt{max-width:none!important;box-sizing:border-box}.receipt-print-controls{display:none!important}}
 
 .sede-switch{display:flex;flex-direction:column;gap:6px;margin:-17px 7px 25px;font-size:9px;letter-spacing:1.2px;color:#a39a9b;text-transform:uppercase}.sede-switch select{padding:9px 10px;font-size:12px;letter-spacing:0;text-transform:none;color:var(--dark);background:#fcf8f5}
+
+/* Rendimiento de ventas */
+.perf{display:grid;gap:4px;margin-top:18px}
+.perf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.perf-cards .panel{padding:20px 22px;display:grid;gap:6px;margin-bottom:16px}
+.perf-cards span{font-size:11px;color:#776c66;letter-spacing:.3px}
+.perf-cards strong{font-size:24px;font-weight:600;color:var(--dark)}
+.perf-cards small{font-size:11px;color:var(--muted)}
+.perf-change{font-weight:600}
+.perf-change.up{color:var(--sage)!important}
+.perf-change.down{color:#b4626b!important}
+.perf-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 0 16px;flex-wrap:wrap}
+.perf-toggle{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px;gap:4px}
+.perf-toggle button{padding:9px 18px;border-radius:7px;background:transparent;color:#776c66;font-size:12px}
+.perf-toggle button.active{background:#855366;color:#fff}
+.perf-chart{padding:16px 18px 10px}
+.perf-note{padding:0 22px 16px}
+.perf>.perf-note{padding:0 4px 10px}
+.perf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 20px}
+.perf-bars{display:grid;gap:14px;padding:18px 22px 22px}
+.perf-bar-label{display:flex;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:6px}
+.perf-bar-label b{font-weight:500;color:var(--dark)}
+.perf-bar{height:9px;background:#f4eef0;border-radius:6px;overflow:hidden}
+.perf-bar i{display:block;height:100%;background:var(--rose);border-radius:6px}
+.perf-table{width:100%;border-collapse:collapse;font-size:12px}
+.perf-table th{text-align:left;font-weight:500;color:var(--muted);font-size:11px;padding:10px 22px;border-bottom:1px solid #f1ebee}
+.perf-table td{padding:10px 22px;border-bottom:1px solid #f6f2f3}
+.perf .panel>.muted{padding:16px 22px}
+
+/* Carga de la copia de Loggro */
+.loggro-import>p,.loggro-import>label{margin:0 22px}
+.loggro-import>p:last-child,.loggro-import>label:last-child{margin-bottom:22px}
+.loggro-import .muted{padding-top:14px}
+.file-button{position:relative;width:fit-content;cursor:pointer;margin-bottom:22px!important}
+.file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.form-success{background:#edf4ef;border:1px solid #dfece3;border-radius:8px;padding:12px;color:#5f8670;font-size:11px}
