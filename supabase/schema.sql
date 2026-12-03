@@ -53,6 +53,12 @@ alter table public.pos_usuarios enable row level security;
 alter table public.pos_sessions enable row level security;
 alter table public.pos_login_attempts enable row level security;
 
+-- Permisos de la API: solo el rol service_role (la clave secreta del servidor).
+-- Necesario en proyectos nuevos, donde las tablas no se exponen a la API automáticamente.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.pos_state, public.loggro_imports, public.pos_usuarios, public.pos_sessions, public.pos_login_attempts to service_role;
+revoke all on public.pos_state, public.loggro_imports, public.pos_usuarios, public.pos_sessions, public.pos_login_attempts from anon, authenticated;
+
 -- Funciones de administración para el SQL Editor. No se exponen por la API.
 create schema if not exists pos_admin;
 revoke all on schema pos_admin from public, anon, authenticated, service_role;
