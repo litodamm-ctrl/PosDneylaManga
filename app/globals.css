@@ -74,3 +74,6 @@
 .users-secret{display:flex;align-items:flex-start;gap:12px;margin:14px 22px!important}.users-secret>div{flex:1}.users-secret code{font-size:14px;background:#fff;border:1px solid #dfece3;border-radius:6px;padding:3px 8px;user-select:all}.users-secret small{display:block;margin-top:6px}
 .users-form{border-top:1px solid var(--line);padding:18px 0 22px}.users-form h3{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin:0 0 12px}.users-form fieldset{border:0;padding:0;margin:0}.users-form .primary{margin-top:12px}
 .users-secret .secondary{display:inline-flex;align-items:center;gap:6px}.users-reset-input{width:190px;height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:13px}
+/* Menú lateral en pantallas bajas (laptops): se desplaza y se compacta para que «Configuración» siempre quede a la vista. */
+.sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-height:860px){.sidebar{padding-top:18px;padding-bottom:12px}.sidebar .brand{margin-bottom:14px}.sidebar .branch{padding:9px 7px;margin-bottom:24px}.sidebar nav button{height:38px}.sidebar-bottom{padding-top:14px}.sidebar .pilot-card{display:none}.sidebar .profile{margin-top:6px;padding-top:12px}}
