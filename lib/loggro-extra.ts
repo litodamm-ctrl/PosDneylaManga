@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {day, type State} from './pos';
+import {loggroDocumentSchema} from './loggro';
 import {emptyAdmin, type Bill} from './admin';
 import type {Purchase} from './purchases';
 import {mergeLoggroSuppliers, supplierDirectory} from './suppliers';
@@ -37,7 +38,9 @@ export const extraSchema = z.object({
   documentLines: z.array(line).max(30000).optional(),
   purchases: z.array(purchaseLine).max(20000).optional(),
   movements: z.array(movement).max(30000).optional(),
-  summary: z.object({customers: count, suppliers: count, expenses: count, expensesTotal: amount, cashClosings: count, documentLines: count, documentLinesTotal: signed, purchases: count, purchasesTotal: signed, movements: count}).partial(),
+  documents: z.array(loggroDocumentSchema).max(5000).optional(),
+  liveMovements: z.array(movement).max(5000).optional(),
+  summary: z.object({documents: count, documentsTotal: signed, liveMovements: count, customers: count, suppliers: count, expenses: count, expensesTotal: amount, cashClosings: count, documentLines: count, documentLinesTotal: signed, purchases: count, purchasesTotal: signed, movements: count}).partial(),
 });
 export type LoggroExtraFile = z.infer<typeof extraSchema>;
 export type LoggroCustomer = z.infer<typeof customer>;
@@ -46,7 +49,7 @@ export type LoggroExpense = z.infer<typeof expense>;
 export type LoggroClosing = z.infer<typeof closing>;
 export type LoggroLine = z.infer<typeof line>;
 export type LoggroMovement = z.infer<typeof movement>;
-export type LoggroExtra = {batches: string[]; capturedAt: string; customers: LoggroCustomer[]; suppliers: LoggroSupplier[]; expenses: LoggroExpense[]; cashClosings: LoggroClosing[]; movements: LoggroMovement[]; lines: number; purchases: number; issues: string[]};
+export type LoggroExtra = {batches: string[]; capturedAt: string; customers: LoggroCustomer[]; suppliers: LoggroSupplier[]; expenses: LoggroExpense[]; cashClosings: LoggroClosing[]; movements: LoggroMovement[]; lines: number; purchases: number; issues: string[]; appliedMoves?: string[]};
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 
@@ -56,11 +59,14 @@ export function validateExtra(value: unknown): LoggroExtraFile {
   const checks: [unknown[] | undefined, number | undefined, string][] = [
     [x.customers, s.customers, 'clientes'], [x.suppliers, s.suppliers, 'proveedores'], [x.expenses, s.expenses, 'gastos'], [x.cashClosings, s.cashClosings, 'cuadres de caja'],
     [x.documentLines, s.documentLines, 'líneas de factura'], [x.purchases, s.purchases, 'líneas de compra'], [x.movements, s.movements, 'movimientos de inventario'],
+    [x.documents, s.documents, 'ventas'], [x.liveMovements, s.liveMovements, 'movimientos de hoy'],
   ];
   for (const [list, n, label] of checks) if (list && list.length !== n) throw new Error(`El conteo de ${label} no coincide con el resumen del archivo.`);
   if (x.expenses && !near(x.expenses.reduce((n, e) => n + e.total, 0), s.expensesTotal ?? NaN)) throw new Error('El total de gastos no coincide.');
   if (x.documentLines && !near(x.documentLines.reduce((n, l) => n + l.total, 0), s.documentLinesTotal ?? NaN)) throw new Error('El total de las líneas de factura no coincide.');
   if (x.purchases && !near(x.purchases.reduce((n, l) => n + l.total, 0), s.purchasesTotal ?? NaN)) throw new Error('El total de compras no coincide.');
+  if (x.documents && !near(x.documents.reduce((n, d) => n + d.total, 0), s.documentsTotal ?? NaN)) throw new Error('El total de las ventas no coincide.');
+  if (x.documents && new Set(x.documents.map(d => d.number)).size !== x.documents.length) throw new Error('El archivo repite números de venta.');
   for (const [list, label] of [[x.customers, 'clientes'], [x.suppliers, 'proveedores'], [x.expenses, 'gastos'], [x.cashClosings, 'cuadres']] as const)
     if (list && new Set(list.map(v => v.id)).size !== list.length) throw new Error(`El archivo repite identificadores de ${label}.`);
   if (!Object.keys(s).length) throw new Error('El archivo no trae ninguna sección.');
@@ -110,6 +116,21 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     e.expenses = x.expenses;
     done.push(`${x.expenses.length} gastos`);
   }
+  if (x.documents) {
+    // Ventas nuevas (o con cambios) en Loggro desde la copia principal: se suman al historial por número.
+    const docs = next.loggro!.documents;
+    const at = new Map(docs.map((d, i) => [d.number, i]));
+    let added = 0, updated = 0;
+    for (const d of x.documents) {
+      const i = at.get(d.number);
+      if (i === undefined) { docs.push({...d}); at.set(d.number, docs.length - 1); added++; }
+      else { docs[i] = {...d, lines: d.lines ?? docs[i].lines}; updated++; }
+    }
+    docs.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    const paid = docs.filter(d => d.status === 'Pagada'), voids = docs.filter(d => d.status === 'Anulada');
+    Object.assign(next.loggro!.summary, {documents: docs.length, paidDocuments: paid.length, voidDocuments: voids.length, paidTotal: paid.reduce((n, d) => n + d.total, 0), voidTotal: voids.reduce((n, d) => n + d.total, 0), firstDate: docs[0]?.date ?? next.loggro!.summary.firstDate, lastDate: docs[docs.length - 1]?.date ?? next.loggro!.summary.lastDate});
+    done.push(`${added} ventas nuevas${updated ? ` y ${updated} actualizadas` : ''}`);
+  }
   const products = new Map(next.products.filter(p => p.source === 'loggro').map(p => [normalize(p.name), p]));
   if (x.documentLines) {
     const byNumber = new Map<string, LoggroLine[]>();
@@ -147,10 +168,39 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     e.purchases = imported.length;
     done.push(`${imported.length} compras`);
   }
+  if (x.liveMovements) {
+    // Movimientos de Loggro posteriores a la copia principal: se aplican a las existencias una sola vez.
+    const key = (m: LoggroMovement) => `${m.date.slice(0, 19)}|${normalize(m.item)}|${m.type}|${m.before}|${m.after}`;
+    const applied = new Set(e.appliedMoves ?? []), known = new Set(e.movements.map(key));
+    const since = Date.parse(next.loggro!.capturedAt);
+    const byName = new Map(next.products.map(p => [normalize(p.name), p]));
+    // Remisiones ya digitadas en el POS: su entrada de Loggro no se vuelve a sumar.
+    const posInvoices = new Set((next.purchases ?? []).filter(p => p.origin !== 'loggro' && !p.cancelledAt).map(p => normalize(p.invoice)));
+    const loggroPurchases = (next.purchases ?? []).filter(p => p.origin === 'loggro');
+    const invoiceAt = (date: string) => loggroPurchases.find(p => Math.abs(Date.parse(p.receivedAt) - Date.parse(date)) < 2500)?.invoice;
+    let count = 0;
+    const missing = new Set<string>(), skipped = new Set<string>();
+    for (const m of [...x.liveMovements].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))) {
+      const k = key(m);
+      if (!known.has(k)) { e.movements.push(m); known.add(k); }
+      if (applied.has(k) || Date.parse(m.date) <= since) continue;
+      if (/Entrada - Compra/.test(m.type)) { const inv = invoiceAt(m.date); if (inv && posInvoices.has(normalize(inv))) { skipped.add(inv); applied.add(k); continue; } }
+      const p = byName.get(normalize(m.item));
+      if (!p) { missing.add(m.item); continue; }
+      p.stock += m.after - m.before;
+      applied.add(k);
+      count++;
+    }
+    e.appliedMoves = [...applied];
+    e.movements.sort((a, b) => b.date.localeCompare(a.date));
+    if (missing.size) e.issues.push(`Movimientos sin producto en el POS (no se aplicaron): ${[...missing].join(', ')}.`);
+    if (skipped.size) e.issues.push(`Remisiones ya registradas en el POS, no se sumaron de nuevo: ${[...skipped].join(', ')}.`);
+    done.push(`${count} movimientos de hoy aplicados a las existencias`);
+  }
   e.batches.push(x.batchId);
   e.capturedAt = x.capturedAt;
   next.loggroExtra = e;
-  next.audit.unshift({id: `loggro-extra-${x.batchId}`, date: new Date().toISOString(), action: 'Complemento de Loggro importado', detail: `${done.join(' · ')}. Sin movimientos de caja ni cambios de existencias.`});
+  next.audit.unshift({id: `loggro-extra-${x.batchId}`, date: new Date().toISOString(), action: 'Complemento de Loggro importado', detail: `${done.join(' · ')}. ${x.liveMovements ? 'Existencias ajustadas con los movimientos de Loggro posteriores a la copia; sin movimientos de caja.' : 'Sin movimientos de caja ni cambios de existencias.'}`});
   return next;
 }
 

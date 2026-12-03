@@ -134,3 +134,47 @@ test('el usuario comercial no recibe clientes ni gastos de Loggro', () => {
   assert.equal(v.loggroExtra, undefined);
   assert.equal(v.admin, undefined);
 });
+
+test('ventas nuevas de Loggro se suman al historial y actualizan el resumen', () => {
+  const s0 = mergeExtra(base(), validateExtra(extra()));
+  const d = {id: 'doc-FVDN391', number: 'FVDN391', date: '2026-12-03T09:40:45-05:00', operator: 'Sary', status: 'Pagada' as const, paymentLabel: 'Efectivo', total: 47000, customer: 'CLIENTE FINAL', payments: [{method: 'Efectivo', amount: 47000, date: '2026-12-03T09:40:45-05:00'}], tax: null, taxBase: null};
+  const x = validateExtra({kind: 'complemento', batchId: 'd'.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: '2026-12-03T23:00:00Z', documents: [d],
+    documentLines: [{number: 'FVDN391', date: d.date, category: 'Pudines', code: 'LG001', product: 'Pudín Naranja 1/2 Lb', qty: 1, price: 47000, discount: 0, net: 47000, tax: 0, total: 47000}],
+    summary: {documents: 1, documentsTotal: 47000, documentLines: 1, documentLinesTotal: 47000}});
+  const s = mergeExtra(s0, x);
+  assert.equal(s.loggro!.documents.length, 4);
+  assert.equal(s.loggro!.summary.paidTotal, 92000 + 47000);
+  assert.equal(s.loggro!.documents.at(-1)?.lines?.[0].productId, 'loggro-p1');
+  assert.equal(s.sales.length, 0);
+});
+
+test('movimientos de hoy: se aplican una vez, solo después de la copia y sin repetir remisiones del POS', () => {
+  let s = mergeExtra(base(), validateExtra(extra()));
+  // Remisión 20700 ya digitada en el POS y también en Loggro.
+  s.purchases!.push({id: 'pos-1', vendor: 'DNEYLA REPOSTERIA', taxId: '900656744', invoice: '20700', date: '2026-12-03', receivedAt: '2026-12-03T15:00:00Z', actor: 'centro', notes: '', lines: [], total: 0});
+  const mv = (date: string, type: string, before: number, qty: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type, before, qty, after});
+  const live = [
+    mv('2026-12-02T10:00:00-05:00', 'Facturación', 4, 1, 3), // anterior a la copia: ya está en el saldo
+    mv('2026-12-03T09:40:45-05:00', 'Facturación', 3, 1, 2),
+    mv('2026-12-03T11:00:00-05:00', 'Entrada - Compra', 2, 5, 7),
+    mv('2026-12-03T12:00:00-05:00', 'Entrada - Compra', 7, 2, 9), // es la remisión 20700
+  ];
+  const purchases = [{number: '20700', date: '2026-12-03T12:00:00-05:00', createdAt: '2026-12-03T12:00:00.500-05:00', supplier: 'DNEYLA REPOSTERIA', supplierDoc: '900656744', note: '', item: 'Pudín Naranja 1/2 Lb', unitCost: 15000, qty: 2, total: 30000, paid: 30000},
+    {number: '20699', date: '2026-12-03T11:00:00-05:00', createdAt: '2026-12-03T11:00:00-05:00', supplier: 'DNEYLA REPOSTERIA', supplierDoc: '900656744', note: '', item: 'Pudín Naranja 1/2 Lb', unitCost: 15000, qty: 5, total: 75000, paid: 75000}];
+  const file = (id: string) => validateExtra({kind: 'complemento', batchId: id.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: '2026-12-03T23:00:00Z', purchases, liveMovements: live, summary: {purchases: 2, purchasesTotal: 105000, liveMovements: 4}});
+  s.loggro!.capturedAt = '2026-12-02T21:03:43-05:00';
+  const before = s.products.find(p => p.id === 'loggro-p1')!.stock;
+  s = mergeExtra(s, file('e'));
+  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, before - 1 + 5);
+  assert.ok(s.loggroExtra!.issues.some(i => /20700/.test(i)));
+  s = mergeExtra(s, file('f'));
+  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, before - 1 + 5, 'no se aplica dos veces');
+});
+
+test('una factura de compra acepta el mismo producto en dos renglones', () => {
+  const s0 = base();
+  const id = s0.products.find(p => p.source === 'loggro')!.id;
+  const s = applyCommand(s0, {type: 'purchase', vendor: 'DNEYLA REPOSTERIA', taxId: '', invoice: 'R-1', date: '2026-12-03', notes: '', lines: [{productId: id, qty: 2, unitCost: 15000}, {productId: id, qty: 1, unitCost: 14000}]} as never, crypto.randomUUID()).state;
+  assert.equal(s.products.find(p => p.id === id)!.stock, 3 + 3);
+  assert.equal(s.purchases!.find(p => p.invoice === 'R-1')?.total, 44000);
+});
