@@ -34,7 +34,7 @@ function assert(ok:unknown,message:string):asserts ok {if(!ok)throw new Error(me
 function sum(lines:Line[]){const n=lines.reduce((a,l)=>a+l.price*l.qty,0);assert(Number.isSafeInteger(n)&&n<=1000000000,'El total supera el límite de esta versión.');return n;}
 function makeLines(s:State,items:unknown):Line[]{
  const input=lineInput.parse(items), ids=new Set<string>();
- return input.map(x=>{assert(!ids.has(x.productId),'Producto repetido.');ids.add(x.productId);const p=s.products.find(p=>p.id===x.productId&&p.active);assert(p,'Producto no disponible.');assert(p.price>0,'Este producto requiere configurar su precio para la prueba.');return {productId:p.id,code:p.code,name:p.name,price:p.price,qty:x.qty};});
+ return input.map(x=>{assert(!ids.has(x.productId),'Producto repetido.');ids.add(x.productId);const p=s.products.find(p=>p.id===x.productId&&p.active);assert(p,'Producto no disponible.');assert(p.price>0,'Este producto requiere configurar su precio antes de venderlo.');return {productId:p.id,code:p.code,name:p.name,price:p.price,qty:x.qty};});
 }
 export function applyCommand(original:State,cmd:Command,requestId:string,now=new Date().toISOString()):{state:State;entityId?:string}{
  if(original.processed[requestId])return {state:original,...original.processed[requestId]};
