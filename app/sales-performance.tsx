@@ -113,9 +113,9 @@ export default function SalesPerformance({data, sede}: {data: State; sede: strin
         })}</div>
       </section>
       <section className="panel">
-        <div className="panel-heading"><h2>Productos más vendidos</h2><span className="tag">Ventas del POS</span></div>
+        <div className="panel-heading"><h2>Productos más vendidos</h2><span className="tag">{data.loggro?.summary.detailIncluded ? 'Loggro y POS' : 'Ventas del POS'}</span></div>
         {top.length ? <table className="perf-table"><thead><tr><th>Producto</th><th>Unid.</th><th>Ventas</th></tr></thead><tbody>{top.map(p => <tr key={p.name}><td>{p.name}</td><td>{p.qty}</td><td>{money(p.total)}</td></tr>)}</tbody></table>
-          : <p className="muted">Aparecerán cuando registres ventas en este POS. El histórico de Loggro no trae el detalle por producto.</p>}
+          : <p className="muted">{data.loggro && !data.loggro.summary.detailIncluded ? 'Aparecerán cuando registres ventas en este POS o cargues el detalle de facturas de Loggro.' : 'No hay ventas con productos en este período.'}</p>}
       </section>
     </div>
 

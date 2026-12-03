@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {purchaseCommand,type Purchase} from './purchases';
 import {adminCommand,type Admin} from './admin';
 import type { LoggroSnapshot } from './loggro';
+import type { LoggroExtra } from './loggro-extra';
 
 export type Product={id:string;code:string;name:string;category:string;price:number;stock:number;min:number;active:boolean;source?:string;sourceId?:string;stockKnown?:boolean;cost?:number;sourceUnit?:string|null;image?:string|null;lastInventoryEntry?:string};
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
@@ -11,7 +12,7 @@ export type Shift={id:string;operator:string;opened:string;base:number;closed?:s
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
 export type Audit={id:string;date:string;action:string;detail:string;actor?:string};
-export type State={vitrina?:Record<string,{sold:number;receivedAt:string}>;purchases?:Purchase[];admin?:Admin;products:Product[];sales:Sale[];shifts:Shift[];movements:Movement[];orders:Order[];audit:Audit[];processed:Record<string,{entityId?:string}>;loggro?:LoggroSnapshot};
+export type State={vitrina?:Record<string,{sold:number;receivedAt:string}>;purchases?:Purchase[];admin?:Admin;products:Product[];sales:Sale[];shifts:Shift[];movements:Movement[];orders:Order[];audit:Audit[];processed:Record<string,{entityId?:string}>;loggro?:LoggroSnapshot;loggroExtra?:LoggroExtra};
 export type Command={type:string;[key:string]:unknown};
 const int=z.number().int().min(0).max(1000000000);
 const txt=z.string().trim().max(300);

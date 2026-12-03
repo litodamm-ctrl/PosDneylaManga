@@ -57,7 +57,7 @@ export async function GET(req: Request) {
     }
     const current: State = JSON.parse(row.payload);
     if (!current.loggro) {
-      const imported = check(await db().from('loggro_imports').select('payload').eq('sede', sede).order('imported_at', {ascending: false}).limit(1).maybeSingle()) as {payload: string} | null;
+      const imported = check(await db().from('loggro_imports').select('payload').eq('sede', sede).not('batch_id', 'like', 'complemento-%').order('imported_at', {ascending: false}).limit(1).maybeSingle()) as {payload: string} | null;
       if (imported) {
         await saveState(sede, mergeSnapshot(current, validateSnapshot(JSON.parse(imported.payload))), row.revision);
         row = await readState(sede);

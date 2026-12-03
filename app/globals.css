@@ -68,3 +68,5 @@
 .file-button{position:relative;width:fit-content;cursor:pointer;margin-bottom:22px!important}
 .file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .form-success{background:#edf4ef;border:1px solid #dfece3;border-radius:8px;padding:12px;color:#5f8670;font-size:11px}
+.loggro-movements>summary{display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none;margin:10px 0 18px}.loggro-movements>summary::-webkit-details-marker{display:none}.loggro-movements>summary h2{font-family:Georgia,serif;font-size:22px;font-weight:400;margin:0}.loggro-movements>summary .eyebrow{display:none}.loggro-movements>summary::before{content:'▸';color:#b1708c;font-size:14px}.loggro-movements[open]>summary::before{content:'▾'}
+.admin-card td small{display:block;font-size:10px;color:#a38d98;margin-top:3px;overflow-wrap:anywhere}

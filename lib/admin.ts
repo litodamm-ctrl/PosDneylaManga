@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {day,expectedCash,openShift,type State,type Command} from './pos';
 export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de operación','Transporte','Publicidad','Mantenimiento','Otros'] as const;
-export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string};
+export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string};
 export type Account={id:string;name:string;opening:number;date:string};
 export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
 export type Recurring={id:string;vendor:string;category:string;description:string;amount:number;dueDay:number};
@@ -15,7 +15,7 @@ const category=z.enum(categories);
 function check(v:unknown,msg:string):asserts v{if(!v)throw Error(msg);}
 export function balance(a:Admin,id:string){const acc=a.accounts.find(x=>x.id===id);return (acc?.opening||0)+a.entries.filter(x=>x.accountId===id).reduce((n,x)=>n+x.amount,0);}
 export function paid(a:Admin,billId:string){return -a.entries.filter(x=>x.billId===billId).reduce((n,x)=>n+x.amount,0);}
-export function outstanding(a:Admin,b:Bill){return b.cancelled?0:b.amount-paid(a,b.id);}
+export function outstanding(a:Admin,b:Bill){return b.cancelled||b.paidOutside?0:b.amount-paid(a,b.id);}
 export function adminCommand(s:State,c:Command,now:string):string|undefined{
  const a=s.admin??=emptyAdmin(),id=()=>crypto.randomUUID();let entityId:string|undefined;
  const dated=()=>{const d=date.parse(c.date);check(d<=day(now),'No puedes registrar un movimiento futuro.');return d;};
@@ -27,7 +27,7 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
  };
  switch(c.type){
  case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');entityId=bill(v);break;}
- case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}
+ case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(!b.paidOutside,'Este gasto viene de Loggro y ya está pagado; se conserva como histórico.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}
  case 'admin-account':{const name=text.parse(c.name);check(!a.accounts.some(x=>x.name.toLowerCase()===name.toLowerCase()),'Ya existe esa cuenta.');entityId=id();a.accounts.push({id:entityId,name,opening:amount.parse(c.opening),date:dated()});break;}
  case 'admin-pay':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');const value=positive.parse(c.amount),d=dated();check(d>=b.date,'El pago no puede ser anterior al gasto.');check(value<=outstanding(a,b),'El abono supera el saldo pendiente.');entityId=entry(text.parse(c.accountId),-value,d,'Pago',text.parse(c.reference),b.id).id;break;}
  case 'admin-refund':{const e=a.entries.find(x=>x.id===c.id);check(e&&e.billId&&e.amount<0&&!e.reversed,'Pago no disponible para reintegro.');const d=dated();check(d>=e.date,'El reintegro no puede ser anterior al pago.');const r=entry(e.accountId,-e.amount,d,'Reintegro',text.parse(c.reference),e.billId);r.reverses=e.id;e.reversed=r.id;entityId=r.id;break;}

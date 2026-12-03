@@ -1,13 +1,13 @@
 import {z} from 'zod';
 import {day,type State,type Command} from './pos';
-export type Purchase={id:string;vendor:string;taxId:string;invoice:string;date:string;receivedAt:string;actor:string;notes:string;lines:{productId:string;name:string;code:string;qty:number;unitCost:number}[];total:number;cancelledAt?:string;cancelReason?:string};
+export type Purchase={id:string;vendor:string;taxId:string;invoice:string;date:string;receivedAt:string;actor:string;notes:string;lines:{productId:string;name:string;code:string;qty:number;unitCost:number}[];total:number;cancelledAt?:string;cancelReason?:string;origin?:'loggro';paidTotal?:number};
 const text=z.string().trim().min(1).max(120);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T12:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;});
 const normalize=(s:string)=>s.normalize('NFKC').toLocaleLowerCase('es').replace(/\s+/g,' ').trim();
 export function purchaseCommand(s:State,c:Command,now:string):string{
  const all=s.purchases??=[];
  if(c.type==='purchase-cancel'){
-  const p=all.find(p=>p.id===c.id);if(!p||p.cancelledAt)throw Error('Factura no disponible para anular.');const reason=text.parse(c.reason);
+  const p=all.find(p=>p.id===c.id);if(!p||p.cancelledAt)throw Error('Factura no disponible para anular.');if(p.origin==='loggro')throw Error('Esta compra es histórica de Loggro y no modifica el inventario actual.');const reason=text.parse(c.reason);
   for(const l of p.lines){const product=s.products.find(x=>x.id===l.productId);if(!product)throw Error('Producto no encontrado.');if(product.stock-l.qty < -1e9)throw Error('Saldo fuera del límite.');product.stock-=l.qty;}
   p.cancelledAt=now;p.cancelReason=reason;
   s.audit.unshift({id:crypto.randomUUID(),date:now,actor:String(c.actor||''),action:'Compra anulada',detail:`${p.vendor} · ${p.invoice} · ${reason} · unidades retiradas del inventario`});return p.id;

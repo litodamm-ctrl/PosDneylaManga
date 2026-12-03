@@ -48,7 +48,7 @@ export function salesRecords(state: State): SaleRecord[] {
     if (d.status === 'Anulada') continue;
     const payments: Record<Method, number> = {cash: 0, card: 0, transfer: 0, other: 0};
     for (const p of d.payments) payments[methodOf(p.method)] += p.amount;
-    out.push({date: d.date, total: d.total, payments, source: 'loggro'});
+    out.push({date: d.date, total: d.total, payments, source: 'loggro', lines: d.lines?.map(l => ({name: l.name, qty: l.qty, total: l.total}))});
   }
   return out;
 }
