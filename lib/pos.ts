@@ -4,7 +4,7 @@ import {adminCommand,type Admin} from './admin';
 import type { LoggroSnapshot } from './loggro';
 import type { LoggroExtra } from './loggro-extra';
 import {supplierCommand,rememberSupplier,type Supplier} from './suppliers';
-import {customerCommand,type Customer} from './customers';
+import {customerCommand,importLoggroCustomers,type Customer} from './customers';
 
 export type Product={id:string;code:string;name:string;category:string;price:number;stock:number;min:number;active:boolean;source?:string;sourceId?:string;stockKnown?:boolean;cost?:number;sourceUnit?:string|null;image?:string|null;lastInventoryEntry?:string};
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
@@ -49,6 +49,7 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
  case 'purchase':case 'purchase-cancel':{entityId=purchaseCommand(s,cmd,now);if(cmd.type==='purchase')rememberSupplier(s,String(cmd.vendor??''),String(cmd.taxId??'').trim(),now);break;}
  case 'supplier':{entityId=supplierCommand(s,cmd,now);break;}
  case 'customer':{entityId=customerCommand(s,cmd,now);break;}
+ case 'customer-import-loggro':{entityId=importLoggroCustomers(s,now,typeof cmd.actor==='string'?cmd.actor:'');break;}
  case 'open':{
    assert(!openShift(s),'Ya hay una caja abierta.');const operator=required.max(80).parse(cmd.operator),base=int.parse(cmd.base);const sh={id:id(),operator,base,opened:now};s.shifts.unshift(sh);entityId=sh.id;audit('Apertura de caja',`${operator} · base ${base}`);break;
  }
