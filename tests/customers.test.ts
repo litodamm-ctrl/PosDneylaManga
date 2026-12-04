@@ -98,3 +98,22 @@ test('pasa clientes de Loggro con celular o correo, sin autorización y sin repe
   assert.equal(by('3').phone, '3201112233');
   assert.throws(() => x.do({type: 'customer', id: by('2').id, firstName: 'Juan Carlos', lastName: '', phone: '3201112244', email: 'juan@gmail.com', birthDate: '', marketing: false}), /apellido/);
 });
+
+test('datos del recibo por sede, solo el administrativo los cambia', async () => {
+  const {receiptInfo, receiptDate, paymentMethods} = await import('../lib/receipt');
+  const x = setup();
+  assert.equal(receiptInfo(x.s, 'centro').nit, '1143396417');
+  assert.equal(receiptInfo(x.s, 'manga').nit, '1128054478-4');
+  assert.equal(receiptInfo(x.s, 'manga').web, 'dneylamanga.netlify.app');
+  assert.equal(canCommand('comercial', 'receipt-info'), false);
+  x.do({type: 'receipt-info', name: " D'Neyla  Manga ", nit: '1128054478-4', address: 'Calle 29 #18B-29, Manga', phone: '3012703340', web: '', seller: 'Laura', footer: ''});
+  assert.equal(receiptInfo(x.s, 'manga').name, "D'Neyla Manga");
+  assert.equal(receiptInfo(x.s, 'manga').seller, 'Laura');
+  assert.equal(visibleState(x.s, 'comercial').receiptInfo?.seller, 'Laura');
+  assert.throws(() => x.do({type: 'receipt-info', name: '', nit: '1', address: 'a', phone: '1', web: '', seller: '', footer: ''}), /nombre/);
+  assert.equal(receiptDate('2026-11-25T22:07:56Z'), '25/11/2026 05:07:56 p. m.');
+  assert.equal(receiptDate('2026-12-04T05:30:00Z'), '04/12/2026 12:30:00 a. m.');
+  const m = (n: number) => '$' + n;
+  assert.equal(paymentMethods({payments: {cash: 0, card: 0, transfer: 100}}, m), 'Transferencia bancaria');
+  assert.equal(paymentMethods({payments: {cash: 50, card: 0, transfer: 50}}, m), 'Efectivo $50 · Transferencia bancaria $50');
+});

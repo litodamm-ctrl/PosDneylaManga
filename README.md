@@ -92,6 +92,8 @@ npm run build
 
 ## Impresora POS
 
+El comprobante impreso sigue el formato de la factura de Loggro (negocio, NIT/Doc, dirección, teléfono, web, fecha, cliente, medio y forma de pago, vendedor, productos y valor a pagar). Sus datos se editan por sede en **Configuración → Datos del recibo** (solo el administrativo); por defecto Centro usa los de Sary y Manga los del RUT de Angel.
+
 En el recibo, elige 80 mm o 58 mm. En el diálogo de impresión del navegador, selecciona la impresora térmica con el mismo ancho de papel, escala al 100 %, sin márgenes y sin encabezados ni pies de página. La impresión física debe probarse en el equipo de cada sede.
 
 ## Operación
