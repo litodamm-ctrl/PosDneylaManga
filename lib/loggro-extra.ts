@@ -178,7 +178,14 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     const posInvoices = new Set((next.purchases ?? []).filter(p => p.origin !== 'loggro' && !p.cancelledAt).map(p => normalize(p.invoice)));
     const loggroPurchases = (next.purchases ?? []).filter(p => p.origin === 'loggro');
     const invoiceAt = (date: string) => loggroPurchases.find(p => Math.abs(Date.parse(p.receivedAt) - Date.parse(date)) < 2500)?.invoice;
-    let count = 0;
+    // Un ajuste manual de existencias en el POS (Productos → editar) ya incluye lo ocurrido antes: esos movimientos no se aplican.
+    const manual = new Map<string, number>();
+    for (const a of next.audit) {
+      const m = a.action === 'Producto actualizado' && /^(\S+) · stock (-?[\d.]+) → (-?[\d.]+)/.exec(a.detail);
+      if (!m || m[2] === m[3] || Date.parse(a.date) <= since) continue;
+      manual.set(m[1], Math.max(manual.get(m[1]) ?? 0, Date.parse(a.date)));
+    }
+    let count = 0, superseded = 0;
     const missing = new Set<string>(), skipped = new Set<string>();
     for (const m of [...x.liveMovements].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))) {
       const k = key(m);
@@ -187,6 +194,7 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
       if (/Entrada - Compra/.test(m.type)) { const inv = invoiceAt(m.date); if (inv && posInvoices.has(normalize(inv))) { skipped.add(inv); applied.add(k); continue; } }
       const p = byName.get(normalize(m.item));
       if (!p) { missing.add(m.item); continue; }
+      if (Date.parse(m.date) <= (manual.get(p.code) ?? 0)) { applied.add(k); superseded++; continue; }
       p.stock += m.after - m.before;
       applied.add(k);
       count++;
@@ -195,6 +203,7 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     e.movements.sort((a, b) => b.date.localeCompare(a.date));
     if (missing.size) e.issues.push(`Movimientos sin producto en el POS (no se aplicaron): ${[...missing].join(', ')}.`);
     if (skipped.size) e.issues.push(`Remisiones ya registradas en el POS, no se sumaron de nuevo: ${[...skipped].join(', ')}.`);
+    if (superseded) e.issues.push(`${superseded} movimientos de Loggro no se aplicaron porque el producto se ajustó a mano en el POS después.`);
     done.push(`${count} movimientos de hoy aplicados a las existencias`);
   }
   e.batches.push(x.batchId);

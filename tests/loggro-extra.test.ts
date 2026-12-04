@@ -178,3 +178,18 @@ test('una factura de compra acepta el mismo producto en dos renglones', () => {
   assert.equal(s.products.find(p => p.id === id)!.stock, 3 + 3);
   assert.equal(s.purchases!.find(p => p.invoice === 'R-1')?.total, 44000);
 });
+
+test('un ajuste manual en el POS reemplaza los movimientos de Loggro anteriores a él', () => {
+  let s = mergeExtra(base(), validateExtra(extra()));
+  s.loggro!.capturedAt = '2026-12-02T21:03:43-05:00';
+  const p = s.products.find(x => x.id === 'loggro-p1')!;
+  s = applyCommand(s, {type: 'product', product: {...p, stock: 10}, reason: 'ajuste de conteo'} as never, crypto.randomUUID()).state;
+  const adjustedAt = Date.parse(s.audit[0].date);
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const mv = (date: string, before: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type: 'Facturación', before, qty: Math.abs(after - before), after});
+  const x = validateExtra({kind: 'complemento', batchId: '9'.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: iso(adjustedAt + 120000),
+    liveMovements: [mv(iso(adjustedAt - 60000), 3, 2), mv(iso(adjustedAt + 60000), 2, 1)], summary: {liveMovements: 2}});
+  s = mergeExtra(s, x);
+  assert.equal(s.products.find(x => x.id === 'loggro-p1')!.stock, 9);
+  assert.ok(s.loggroExtra!.issues.some(i => /ajustó a mano/.test(i)));
+});
