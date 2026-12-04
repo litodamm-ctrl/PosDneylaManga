@@ -1,11 +1,13 @@
 import type {State} from './pos';
+import type {CostIndex} from './costs';
+import {bounds, days, previous, type Range} from './range';
 
 // Rendimiento de ventas: une las ventas del POS con el histórico importado de Loggro
 // y las agrupa por día, semana o mes en hora de Colombia (UTC-5, sin horario de verano).
 
 export type Granularity = 'day' | 'week' | 'month';
 export type Method = 'cash' | 'card' | 'transfer' | 'other';
-export type SaleRecord = {date: string; total: number; payments: Record<Method, number>; source: 'pos' | 'loggro'; lines?: {name: string; qty: number; total: number}[]};
+export type SaleRecord = {date: string; total: number; payments: Record<Method, number>; source: 'pos' | 'loggro'; lines?: {name: string; qty: number; total: number; productId?: string | null}[]};
 export type Bucket = {key: string; label: string; start: string; total: number; count: number; average: number; change: number | null};
 
 const OFFSET_MS = 5 * 60 * 60 * 1000;
@@ -41,14 +43,14 @@ export function salesRecords(state: State): SaleRecord[] {
       total: s.total,
       payments: {cash: s.payments.cash * k, card: s.payments.card * k, transfer: s.payments.transfer * k, other: paid > 0 ? 0 : s.total},
       source: 'pos',
-      lines: s.lines.map(l => ({name: l.name, qty: l.qty, total: l.price * l.qty})),
+      lines: s.lines.map(l => ({name: l.name, qty: l.qty, total: l.price * l.qty, productId: l.productId})),
     });
   }
   for (const d of state.loggro?.documents ?? []) {
     if (d.status === 'Anulada') continue;
     const payments: Record<Method, number> = {cash: 0, card: 0, transfer: 0, other: 0};
     for (const p of d.payments) payments[methodOf(p.method)] += p.amount;
-    out.push({date: d.date, total: d.total, payments, source: 'loggro', lines: d.lines?.map(l => ({name: l.name, qty: l.qty, total: l.total}))});
+    out.push({date: d.date, total: d.total, payments, source: 'loggro', lines: d.lines?.map(l => ({name: l.name, qty: l.qty, total: l.total, productId: l.productId}))});
   }
   return out;
 }
@@ -179,13 +181,107 @@ export function byMethod(records: SaleRecord[]) {
   return t;
 }
 
-export function topProducts(records: SaleRecord[], limit = 10) {
-  const map = new Map<string, {name: string; qty: number; total: number}>();
-  for (const r of records) for (const l of r.lines ?? []) {
-    const v = map.get(l.name) ?? {name: l.name, qty: 0, total: 0};
-    v.qty += l.qty;
-    v.total += l.total;
-    map.set(l.name, v);
+export function topProducts(records: SaleRecord[], limit = 10, costOf?: CostIndex) {
+  const map = new Map<string, {name: string; qty: number; total: number; cost: number; costed: number}>();
+  for (const r of records) {
+    const d = localDay(r.date);
+    for (const l of r.lines ?? []) {
+      const v = map.get(l.name) ?? {name: l.name, qty: 0, total: 0, cost: 0, costed: 0};
+      v.qty += l.qty;
+      v.total += l.total;
+      const c = costOf?.(l, d);
+      if (c) {v.cost += c.unit * l.qty; v.costed += l.total;}
+      map.set(l.name, v);
+    }
   }
-  return [...map.values()].sort((a, b) => b.total - a.total).slice(0, limit);
+  return [...map.values()].sort((a, b) => b.total - a.total).slice(0, limit)
+    .map(v => ({...v, margin: v.costed > 0 && v.costed >= v.total * 0.999 ? (v.total - v.cost) / v.total : null}));
+}
+
+const localDay = (iso: string) => ymd(local(iso));
+
+/** Costo de venta de unos registros según las compras (o el catálogo cuando el producto no tiene compras). */
+export function costOfSales(records: SaleRecord[], costOf: CostIndex) {
+  let revenue = 0, cost = 0, fromPurchases = 0, fromPortions = 0, fromCatalog = 0, uncovered = 0;
+  const missing = new Map<string, {name: string; qty: number; total: number}>();
+  for (const r of records) {
+    revenue += r.total;
+    const lines = r.lines ?? [];
+    const linesTotal = lines.reduce((n, l) => n + l.total, 0);
+    // Los descuentos de la factura se reparten sobre sus renglones para comparar con el total cobrado.
+    const k = linesTotal > 0 ? r.total / linesTotal : 0;
+    if (!lines.length) {uncovered += r.total; continue;}
+    const d = localDay(r.date);
+    for (const l of lines) {
+      const c = costOf(l, d), value = l.total * k;
+      if (!c) {
+        uncovered += value;
+        const m = missing.get(l.name) ?? {name: l.name, qty: 0, total: 0};
+        m.qty += l.qty; m.total += value; missing.set(l.name, m);
+        continue;
+      }
+      cost += c.unit * l.qty;
+      if (c.source === 'compras') fromPurchases += value; else if (c.source === 'porciones') fromPortions += value; else fromCatalog += value;
+    }
+  }
+  const uncoveredProducts = [...missing.values()].sort((a, b) => b.total - a.total);
+  return {revenue, cost, fromPurchases, fromPortions, fromCatalog, uncovered, uncoveredProducts, coverage: revenue > 0 ? (fromPurchases + fromPortions + fromCatalog) / revenue : 1};
+}
+
+/** Registros de un periodo (fechas locales de Colombia, extremos incluidos). */
+export function inPeriod(records: SaleRecord[], r: Range) {
+  const [from, to] = bounds(r);
+  return between(records, from, to);
+}
+
+/** Tarjetas del periodo contra el periodo de comparación. */
+export function rangeKpis(records: SaleRecord[], r: Range) {
+  const cur = inPeriod(records, r), prev = inPeriod(records, previous(r));
+  const activeDays = (x: SaleRecord[]) => new Set(x.map(v => localDay(v.date))).size;
+  const a = sum(cur), b = sum(prev);
+  const da = activeDays(cur), db = activeDays(prev);
+  const change = (x: number, y: number) => (y > 0 ? (x - y) / y : null);
+  return {
+    current: cur,
+    previousRecords: prev,
+    cards: [
+      {label: 'Ventas', value: a.total, kind: 'money' as const, previous: b.total, change: change(a.total, b.total), note: `${a.count} ventas`},
+      {label: 'Número de ventas', value: a.count, kind: 'count' as const, previous: b.count, change: change(a.count, b.count), note: `${da} de ${days(r)} días con ventas`},
+      {label: 'Ticket promedio', value: a.average, kind: 'money' as const, previous: b.average, change: change(a.average, b.average), note: 'Por venta'},
+      {label: 'Promedio por día', value: da ? a.total / da : 0, kind: 'money' as const, previous: db ? b.total / db : 0, change: change(da ? a.total / da : 0, db ? b.total / db : 0), note: 'Días con ventas'},
+    ],
+  };
+}
+
+/** Unidades (días, semanas o meses) que cubren el periodo, incluidas las vacías. */
+export function seriesRange(records: SaleRecord[], g: Granularity, r: Range): Bucket[] {
+  const sums = new Map<string, {total: number; count: number}>();
+  for (const x of inPeriod(records, r)) {
+    const k = bucketKey(x.date, g);
+    const v = sums.get(k) ?? {total: 0, count: 0};
+    v.total += x.total;
+    v.count += 1;
+    sums.set(k, v);
+  }
+  const start = bucketKey(r.from + 'T12:00:00-05:00', g);
+  const keys: string[] = [];
+  let k = bucketKey(r.to + 'T12:00:00-05:00', g);
+  while (keys.length < 2000) {
+    keys.unshift(k);
+    if (k <= start) break;
+    k = previousKey(k, g);
+  }
+  return keys.map((key, i) => {
+    const cur = sums.get(key) ?? {total: 0, count: 0};
+    const prev = i > 0 ? sums.get(keys[i - 1]) ?? {total: 0, count: 0} : null;
+    return {
+      key,
+      label: label(key, g),
+      start: g === 'month' ? key + '-01' : key,
+      total: cur.total,
+      count: cur.count,
+      average: cur.count ? cur.total / cur.count : 0,
+      change: prev && prev.total > 0 ? (cur.total - prev.total) / prev.total : null,
+    };
+  });
 }
