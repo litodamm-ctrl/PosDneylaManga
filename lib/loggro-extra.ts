@@ -235,6 +235,10 @@ export function customerRows(state: State): CustomerRow[] {
     if (generic(c.name)) continue;
     Object.assign(get(c.name), {name: c.name, document: c.document, docType: c.docType, email: realEmail(c.email), phone: c.phone, address: c.address, city: c.city, points: c.points, since: c.createdAt, loggro: true});
   }
+  for (const c of state.customers ?? []) {
+    const r = get(`${c.firstName} ${c.lastName}`.replace(/\s+/g, ' ').trim());
+    Object.assign(r, {email: c.email || r.email, phone: c.phone || r.phone, since: r.since || c.createdAt, pos: true});
+  }
   const add = (name: string, date: string, total: number, pos: boolean) => {
     if (generic(name)) return;
     const r = get(name);
