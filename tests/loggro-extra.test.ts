@@ -148,27 +148,27 @@ test('ventas nuevas de Loggro se suman al historial y actualizan el resumen', ()
   assert.equal(s.sales.length, 0);
 });
 
-test('movimientos de hoy: se aplican una vez, solo después de la copia y sin repetir remisiones del POS', () => {
+test('movimientos de hoy: cada producto queda con el saldo final de Loggro, una sola vez', () => {
   let s = mergeExtra(base(), validateExtra(extra()));
-  // Remisión 20700 ya digitada en el POS y también en Loggro.
-  s.purchases!.push({id: 'pos-1', vendor: 'DNEYLA REPOSTERIA', taxId: '900656744', invoice: '20700', date: '2026-12-03', receivedAt: '2026-12-03T15:00:00Z', actor: 'centro', notes: '', lines: [], total: 0});
-  const mv = (date: string, type: string, before: number, qty: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type, before, qty, after});
-  const live = [
-    mv('2026-12-02T10:00:00-05:00', 'Facturación', 4, 1, 3), // anterior a la copia: ya está en el saldo
-    mv('2026-12-03T09:40:45-05:00', 'Facturación', 3, 1, 2),
-    mv('2026-12-03T11:00:00-05:00', 'Entrada - Compra', 2, 5, 7),
-    mv('2026-12-03T12:00:00-05:00', 'Entrada - Compra', 7, 2, 9), // es la remisión 20700
-  ];
-  const purchases = [{number: '20700', date: '2026-12-03T12:00:00-05:00', createdAt: '2026-12-03T12:00:00.500-05:00', supplier: 'DNEYLA REPOSTERIA', supplierDoc: '900656744', note: '', item: 'Pudín Naranja 1/2 Lb', unitCost: 15000, qty: 2, total: 30000, paid: 30000},
-    {number: '20699', date: '2026-12-03T11:00:00-05:00', createdAt: '2026-12-03T11:00:00-05:00', supplier: 'DNEYLA REPOSTERIA', supplierDoc: '900656744', note: '', item: 'Pudín Naranja 1/2 Lb', unitCost: 15000, qty: 5, total: 75000, paid: 75000}];
-  const file = (id: string) => validateExtra({kind: 'complemento', batchId: id.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: '2026-12-03T23:00:00Z', purchases, liveMovements: live, summary: {purchases: 2, purchasesTotal: 105000, liveMovements: 4}});
   s.loggro!.capturedAt = '2026-12-02T21:03:43-05:00';
-  const before = s.products.find(p => p.id === 'loggro-p1')!.stock;
+  const mv = (date: string, type: string, before: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type, before, qty: Math.abs(after - before), after});
+  const live = [
+    mv('2026-12-02T10:00:00-05:00', 'Facturación', 4, 3), // anterior a la copia: se ignora
+    mv('2026-12-03T15:09:00-05:00', 'Salida - Ajuste', 3, 0),
+    mv('2026-12-03T15:09:29-05:00', 'Eliminación - Salida Ajuste', 0, 3), // se deshizo el ajuste
+    mv('2026-12-03T16:12:54-05:00', 'Facturación', 3, 2),
+  ];
+  const file = (id: string) => validateExtra({kind: 'complemento', batchId: id.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: '2026-12-03T23:00:00Z', liveMovements: live, summary: {liveMovements: 4}});
   s = mergeExtra(s, file('e'));
-  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, before - 1 + 5);
-  assert.ok(s.loggroExtra!.issues.some(i => /20700/.test(i)));
-  s = mergeExtra(s, file('f'));
-  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, before - 1 + 5, 'no se aplica dos veces');
+  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, 2);
+  assert.equal(s.audit.find(a => a.action === 'Existencias igualadas a Loggro')?.detail, 'LG001 3 → 2');
+  // El POS vende después del último movimiento de Loggro: un nuevo cargue no lo pisa.
+  s.products.find(p => p.id === 'loggro-p1')!.stock = 1;
+  s.sales.push({id: 'v1', date: '2026-12-03T22:00:00Z', lines: [{productId: 'loggro-p1', code: 'LG001', name: 'Pudín', price: 30000, qty: 1}], total: 30000} as never);
+  const later = [...live, mv('2026-12-03T16:30:00-05:00', 'Facturación', 2, 1)];
+  s = mergeExtra(s, validateExtra({kind: 'complemento', batchId: 'f'.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: '2026-12-03T23:30:00Z', liveMovements: later, summary: {liveMovements: 5}}));
+  assert.equal(s.products.find(p => p.id === 'loggro-p1')!.stock, 1);
+  assert.ok(s.loggroExtra!.issues.some(i => /revisar a mano/.test(i)));
 });
 
 test('una factura de compra acepta el mismo producto en dos renglones', () => {
@@ -179,17 +179,14 @@ test('una factura de compra acepta el mismo producto en dos renglones', () => {
   assert.equal(s.purchases!.find(p => p.invoice === 'R-1')?.total, 44000);
 });
 
-test('un ajuste manual en el POS reemplaza los movimientos de Loggro anteriores a él', () => {
+test('un ajuste manual en el POS antes del último movimiento de Loggro no impide igualar a Loggro', () => {
   let s = mergeExtra(base(), validateExtra(extra()));
   s.loggro!.capturedAt = '2026-12-02T21:03:43-05:00';
   const p = s.products.find(x => x.id === 'loggro-p1')!;
-  s = applyCommand(s, {type: 'product', product: {...p, stock: 10}, reason: 'ajuste de conteo'} as never, crypto.randomUUID()).state;
+  s = applyCommand(s, {type: 'product', product: {...p, stock: 21}, reason: 'ajuste de conteo'} as never, crypto.randomUUID()).state;
   const adjustedAt = Date.parse(s.audit[0].date);
   const iso = (ms: number) => new Date(ms).toISOString();
-  const mv = (date: string, before: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type: 'Facturación', before, qty: Math.abs(after - before), after});
-  const x = validateExtra({kind: 'complemento', batchId: '9'.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: iso(adjustedAt + 120000),
-    liveMovements: [mv(iso(adjustedAt - 60000), 3, 2), mv(iso(adjustedAt + 60000), 2, 1)], summary: {liveMovements: 2}});
-  s = mergeExtra(s, x);
-  assert.equal(s.products.find(x => x.id === 'loggro-p1')!.stock, 9);
-  assert.ok(s.loggroExtra!.issues.some(i => /ajustó a mano/.test(i)));
+  const mv = (date: string, before: number, after: number) => ({date, item: 'Pudín Naranja 1/2 Lb', base: 'Pudín Naranja 1/2 Lb', type: 'Salida - Otro', before, qty: Math.abs(after - before), after});
+  s = mergeExtra(s, validateExtra({kind: 'complemento', batchId: '9'.repeat(64), source: 'Loggro POS Tienda', business: BUSINESS, capturedAt: iso(adjustedAt + 120000), liveMovements: [mv(iso(adjustedAt + 60000), 27, 21)], summary: {liveMovements: 1}}));
+  assert.equal(s.products.find(x => x.id === 'loggro-p1')!.stock, 21, 'el cuadre hecho en ambos sistemas no se cuenta dos veces');
 });

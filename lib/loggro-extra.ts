@@ -129,6 +129,7 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     docs.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
     const paid = docs.filter(d => d.status === 'Pagada'), voids = docs.filter(d => d.status === 'Anulada');
     Object.assign(next.loggro!.summary, {documents: docs.length, paidDocuments: paid.length, voidDocuments: voids.length, paidTotal: paid.reduce((n, d) => n + d.total, 0), voidTotal: voids.reduce((n, d) => n + d.total, 0), firstDate: docs[0]?.date ?? next.loggro!.summary.firstDate, lastDate: docs[docs.length - 1]?.date ?? next.loggro!.summary.lastDate});
+    e.issues = e.issues.filter(i => !/facturas del detalle no aparecen/.test(i));
     done.push(`${added} ventas nuevas${updated ? ` y ${updated} actualizadas` : ''}`);
   }
   const products = new Map(next.products.filter(p => p.source === 'loggro').map(p => [normalize(p.name), p]));
@@ -147,7 +148,7 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     }
     if (byNumber.size) e.issues.push(`${byNumber.size} facturas del detalle no aparecen en la copia principal: ${[...byNumber.keys()].slice(0, 15).join(', ')}.`);
     next.loggro!.summary.detailIncluded = true;
-    e.lines = x.documentLines.length;
+    e.lines = next.loggro!.documents.reduce((n, d) => n + (d.lines?.length ?? 0), 0);
     done.push(`detalle de ${matched} facturas`);
   }
   if (x.purchases) {
@@ -169,47 +170,48 @@ export function mergeExtra(state: State, x: LoggroExtraFile): State {
     done.push(`${imported.length} compras`);
   }
   if (x.liveMovements) {
-    // Movimientos de Loggro posteriores a la copia principal: se aplican a las existencias una sola vez.
+    // Movimientos de Loggro posteriores a la copia principal. Cada producto queda con el saldo final que muestra
+    // Loggro (el «después» de su último movimiento): así no se cuentan dos veces los cuadres hechos en ambos sistemas.
+    // Si el producto tuvo movimientos en el POS después de ese último movimiento de Loggro, no se toca y queda para revisar.
     const key = (m: LoggroMovement) => `${m.date.slice(0, 19)}|${normalize(m.item)}|${m.type}|${m.before}|${m.after}`;
     const applied = new Set(e.appliedMoves ?? []), known = new Set(e.movements.map(key));
     const since = Date.parse(next.loggro!.capturedAt);
     const byName = new Map(next.products.map(p => [normalize(p.name), p]));
-    // Remisiones ya digitadas en el POS: su entrada de Loggro no se vuelve a sumar.
-    const posInvoices = new Set((next.purchases ?? []).filter(p => p.origin !== 'loggro' && !p.cancelledAt).map(p => normalize(p.invoice)));
-    const loggroPurchases = (next.purchases ?? []).filter(p => p.origin === 'loggro');
-    const invoiceAt = (date: string) => loggroPurchases.find(p => Math.abs(Date.parse(p.receivedAt) - Date.parse(date)) < 2500)?.invoice;
-    // Un ajuste manual de existencias en el POS (Productos → editar) ya incluye lo ocurrido antes: esos movimientos no se aplican.
-    const manual = new Map<string, number>();
-    for (const a of next.audit) {
-      const m = a.action === 'Producto actualizado' && /^(\S+) · stock (-?[\d.]+) → (-?[\d.]+)/.exec(a.detail);
-      if (!m || m[2] === m[3] || Date.parse(a.date) <= since) continue;
-      manual.set(m[1], Math.max(manual.get(m[1]) ?? 0, Date.parse(a.date)));
-    }
-    let count = 0, superseded = 0;
-    const missing = new Set<string>(), skipped = new Set<string>();
-    for (const m of [...x.liveMovements].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))) {
+    const latest = new Map<string, LoggroMovement>();
+    for (const m of x.liveMovements) {
       const k = key(m);
       if (!known.has(k)) { e.movements.push(m); known.add(k); }
-      if (applied.has(k) || Date.parse(m.date) <= since) continue;
-      if (/Entrada - Compra/.test(m.type)) { const inv = invoiceAt(m.date); if (inv && posInvoices.has(normalize(inv))) { skipped.add(inv); applied.add(k); continue; } }
-      const p = byName.get(normalize(m.item));
-      if (!p) { missing.add(m.item); continue; }
-      if (Date.parse(m.date) <= (manual.get(p.code) ?? 0)) { applied.add(k); superseded++; continue; }
-      p.stock += m.after - m.before;
+      if (Date.parse(m.date) <= since) continue;
+      const prev = latest.get(normalize(m.item));
+      if (!prev || Date.parse(m.date) > Date.parse(prev.date)) latest.set(normalize(m.item), m);
+    }
+    const posTouched = (code: string, id: string, after: number) =>
+      next.audit.some(a => Date.parse(a.date) > after && (a.action === 'Producto actualizado' || a.action === 'Entrada de inventario') && a.detail.startsWith(`${code} · `)) ||
+      next.sales.some(v => !v.voided && Date.parse(v.date) > after && v.lines.some(l => l.productId === id)) ||
+      (next.purchases ?? []).some(v => v.origin !== 'loggro' && !v.cancelledAt && Date.parse(v.receivedAt) > after && v.lines.some(l => l.productId === id));
+    const changes: string[] = [], review: string[] = [], missing: string[] = [];
+    for (const [name, m] of latest) {
+      const k = key(m);
+      if (applied.has(k)) continue;
+      const p = byName.get(name);
+      if (!p) { missing.push(m.item); continue; }
+      if (posTouched(p.code, p.id, Date.parse(m.date))) { review.push(`${p.name} (POS ${p.stock}, Loggro ${m.after})`); continue; }
+      if (p.stock !== m.after) changes.push(`${p.code} ${p.stock} → ${m.after}`);
+      p.stock = m.after;
+      p.stockKnown = true;
       applied.add(k);
-      count++;
     }
     e.appliedMoves = [...applied];
     e.movements.sort((a, b) => b.date.localeCompare(a.date));
-    if (missing.size) e.issues.push(`Movimientos sin producto en el POS (no se aplicaron): ${[...missing].join(', ')}.`);
-    if (skipped.size) e.issues.push(`Remisiones ya registradas en el POS, no se sumaron de nuevo: ${[...skipped].join(', ')}.`);
-    if (superseded) e.issues.push(`${superseded} movimientos de Loggro no se aplicaron porque el producto se ajustó a mano en el POS después.`);
-    done.push(`${count} movimientos de hoy aplicados a las existencias`);
+    if (missing.length) e.issues.push(`Movimientos sin producto en el POS (no se aplicaron): ${missing.join(', ')}.`);
+    if (review.length) e.issues.push(`Productos movidos en el POS después de Loggro, revisar a mano: ${review.join('; ')}.`);
+    if (changes.length) next.audit.unshift({id: `loggro-stock-${x.batchId}`, date: new Date().toISOString(), action: 'Existencias igualadas a Loggro', detail: changes.join(' · ')});
+    done.push(`${latest.size - missing.length - review.length} productos con el saldo final de Loggro`);
   }
   e.batches.push(x.batchId);
   e.capturedAt = x.capturedAt;
   next.loggroExtra = e;
-  next.audit.unshift({id: `loggro-extra-${x.batchId}`, date: new Date().toISOString(), action: 'Complemento de Loggro importado', detail: `${done.join(' · ')}. ${x.liveMovements ? 'Existencias ajustadas con los movimientos de Loggro posteriores a la copia; sin movimientos de caja.' : 'Sin movimientos de caja ni cambios de existencias.'}`});
+  next.audit.unshift({id: `loggro-extra-${x.batchId}`, date: new Date().toISOString(), action: 'Complemento de Loggro importado', detail: `${done.join(' · ')}. ${x.liveMovements ? 'Los productos que se movieron en Loggro quedaron con su saldo final de Loggro; sin movimientos de caja.' : 'Sin movimientos de caja ni cambios de existencias.'}`});
   return next;
 }
 
