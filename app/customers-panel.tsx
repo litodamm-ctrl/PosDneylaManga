@@ -58,6 +58,14 @@ export default function CustomersPanel({data, act, busy, role, sede, sedes}: {da
     return m;
   }, [data.sales, data.loggro]);
   const pending = useMemo(() => (role === 'administrativo' ? loggroCandidates(data) : {customers: [], skipped: 0}), [data, role]);
+  const loggroNames = useMemo(() => new Map((data.loggroExtra?.customers ?? []).map(c => [c.id, c.name])), [data.loggroExtra]);
+  // Compras por nombre: el de la base y, si vino de Loggro, también el nombre con que lo guardó Loggro.
+  const purchasesOf = (c: Customer) => {
+    const keys = new Set([norm(fullName(c)), ...(c.loggroId && loggroNames.has(c.loggroId) ? [norm(loggroNames.get(c.loggroId)!)] : [])]);
+    let n = 0, total = 0;
+    for (const k of keys) {const v = purchases.get(k); if (v) {n += v.n; total += v.total;}}
+    return n ? {n, total} : null;
+  };
   const month = today.slice(5, 7);
   const stats = {
     total: customers.length,
@@ -115,7 +123,7 @@ export default function CustomersPanel({data, act, busy, role, sede, sedes}: {da
       {exportError && <p className="form-error" role="alert">{exportError}</p>}
       <div className="table-wrap"><table><thead><tr><th>Cliente</th><th>Celular</th><th>Correo</th><th>Cumpleaños</th><th>Compras</th><th>Promociones</th><th></th></tr></thead><tbody>
         {shown.map(c => {
-          const d = daysToBirthday(c.birthDate, today), a = age(c.birthDate, today), p = purchases.get(norm(fullName(c)));
+          const d = daysToBirthday(c.birthDate, today), a = age(c.birthDate, today), p = purchasesOf(c);
           return <tr key={c.id}>
             <td><strong>{fullName(c)}</strong>{c.company && <span className="tag">Empresa</span>}<small>{c.origin === 'loggro' ? `De Loggro · cliente desde ${shortDate(c.createdAt)}` : `Desde ${shortDate(c.createdAt)}${c.createdBy ? ` · ${c.createdBy}` : ''}`}</small></td>
             <td>{c.phone ? <a className="wa-link" href={`https://wa.me/57${c.phone}`} target="_blank" rel="noreferrer"><MessageCircle size={14}/>{formatPhone(c.phone)}</a> : <span className="missing">Falta celular</span>}</td>
