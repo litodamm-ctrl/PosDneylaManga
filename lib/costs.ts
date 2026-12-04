@@ -100,11 +100,20 @@ export function costIndex(state: State): CostIndex {
  * «porción») con la salida de torta («Salida - Ajuste») más cercana dentro de 15 minutos, prefiriendo
  * la que ocurrió antes; cada salida se usa una sola vez. Solo cuenta si la torta tiene costo de compras.
  */
-export function portionings(state: State, cakeCost: (line: {name: string}, day: string) => number | null): Portioning[] {
+export function portionings(state: State, cakeCost: (line: {name: string; productId?: string | null}, day: string) => number | null): Portioning[] {
   const moves = state.loggroExtra?.movements ?? [];
   const entries = moves.filter(m => m.type === 'Entrada - Ajuste' && PORTION.test(m.item) && m.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
   const exits = moves.filter(m => m.type === 'Salida - Ajuste' && !PORTION.test(m.item) && Math.abs(m.qty) > 0).map(m => ({m, t: Date.parse(m.date), used: false}));
   const out: Portioning[] = [];
+  // Porcionados hechos en el POS: la salida de la torta y la entrada de porciones van en el mismo movimiento.
+  for (const m of state.stockMoves ?? []) {
+    if (m.kind !== 'porcionado') continue;
+    const cake = m.lines.find(l => l.qty < 0), portion = m.lines.find(l => l.qty > 0);
+    if (!cake || !portion) continue;
+    const unit = cakeCost({name: cake.name, productId: cake.productId}, localDay(m.date));
+    if (unit === null) continue;
+    out.push({date: m.date, portion: portion.name, portions: portion.qty, cake: cake.name, cakeCost: unit * -cake.qty});
+  }
   for (const e of entries) {
     const t = Date.parse(e.date);
     const near = exits.filter(x => !x.used && Math.abs(x.t - t) <= WINDOW_MS)

@@ -6,6 +6,7 @@ import type { LoggroExtra } from './loggro-extra';
 import {supplierCommand,rememberSupplier,type Supplier} from './suppliers';
 import {customerCommand,importLoggroCustomers,type Customer} from './customers';
 import {receiptInfoCommand,type ReceiptInfo} from './receipt';
+import {stockMoveCommand,type StockMove} from './stock-moves';
 
 export type Product={id:string;code:string;name:string;category:string;price:number;stock:number;min:number;active:boolean;source?:string;sourceId?:string;stockKnown?:boolean;cost?:number;sourceUnit?:string|null;image?:string|null;lastInventoryEntry?:string};
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
@@ -15,7 +16,7 @@ export type Shift={id:string;operator:string;opened:string;base:number;closed?:s
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
 export type Audit={id:string;date:string;action:string;detail:string;actor?:string};
-export type State={vitrina?:Record<string,{sold:number;receivedAt:string}>;purchases?:Purchase[];admin?:Admin;products:Product[];sales:Sale[];shifts:Shift[];movements:Movement[];orders:Order[];audit:Audit[];processed:Record<string,{entityId?:string}>;loggro?:LoggroSnapshot;loggroExtra?:LoggroExtra;suppliers?:Supplier[];customers?:Customer[];receiptInfo?:ReceiptInfo};
+export type State={vitrina?:Record<string,{sold:number;receivedAt:string}>;purchases?:Purchase[];admin?:Admin;products:Product[];sales:Sale[];shifts:Shift[];movements:Movement[];orders:Order[];audit:Audit[];processed:Record<string,{entityId?:string}>;loggro?:LoggroSnapshot;loggroExtra?:LoggroExtra;suppliers?:Supplier[];customers?:Customer[];receiptInfo?:ReceiptInfo;stockMoves?:StockMove[];posExpenses?:(Admin['bills'][number]&{pending?:number})[]};
 export type Command={type:string;[key:string]:unknown};
 const int=z.number().int().min(0).max(1000000000);
 const txt=z.string().trim().max(300);
@@ -51,6 +52,8 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
  case 'supplier':{entityId=supplierCommand(s,cmd,now);break;}
  case 'customer':{entityId=customerCommand(s,cmd,now);break;}
  case 'receipt-info':{entityId=receiptInfoCommand(s,cmd,now);break;}
+ case 'stock-move':{entityId=stockMoveCommand(s,cmd,now);break;}
+ case 'expense':{entityId=adminCommand(s,cmd,now);break;}
  case 'customer-import-loggro':{entityId=importLoggroCustomers(s,now,typeof cmd.actor==='string'?cmd.actor:'');break;}
  case 'open':{
    assert(!openShift(s),'Ya hay una caja abierta.');const operator=required.max(80).parse(cmd.operator),base=int.parse(cmd.base);const sh={id:id(),operator,base,opened:now};s.shifts.unshift(sh);entityId=sh.id;audit('Apertura de caja',`${operator} · base ${base}`);break;

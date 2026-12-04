@@ -117,3 +117,65 @@ test('datos del recibo por sede, solo el administrativo los cambia', async () =>
   assert.equal(paymentMethods({payments: {cash: 0, card: 0, transfer: 100}}, m), 'Transferencia bancaria');
   assert.equal(paymentMethods({payments: {cash: 50, card: 0, transfer: 50}}, m), 'Efectivo $50 · Transferencia bancaria $50');
 });
+
+test('salidas, ingresos y porcionado con comentario; el comercial puede hacerlos', async () => {
+  const {DAMAGE} = await import('../lib/stock-moves');
+  const x = setup();
+  x.s.products = [
+    {id: 't', code: 'T1', name: 'Pudín Oreo 1 Lb', category: 'Postres', price: 90000, stock: 3, min: 0, active: true},
+    {id: 'p', code: 'P1', name: 'PORCION PUDIN', category: 'Postres', price: 9000, stock: 1, min: 0, active: true},
+  ];
+  assert.equal(canCommand('comercial', 'stock-move'), true);
+  assert.throws(() => x.do({type: 'stock-move', kind: 'salida', productId: 't', qty: 1, reason: DAMAGE, comment: 'mal'}), /comentario/);
+  assert.throws(() => x.do({type: 'stock-move', kind: 'salida', productId: 't', qty: 1, reason: 'Inventado', comment: 'se cayó al piso'}), /motivo/);
+  x.do({type: 'stock-move', kind: 'salida', productId: 't', qty: 1, reason: DAMAGE, comment: 'se cayó al piso'});
+  assert.equal(x.s.products[0].stock, 2);
+  x.do({type: 'stock-move', kind: 'porcionado', productId: 't', qty: 1, portionProductId: 'p', portions: 8, comment: 'para vitrina'});
+  assert.deepEqual([x.s.products[0].stock, x.s.products[1].stock], [1, 9]);
+  x.do({type: 'stock-move', kind: 'ingreso', productId: 't', qty: 2, reason: 'Producción propia', comment: 'llegaron de producción'});
+  assert.equal(x.s.products[0].stock, 3);
+  assert.equal(x.s.stockMoves!.length, 3);
+  assert.deepEqual(x.s.stockMoves![1].lines.map(l => [l.code, l.qty, l.before, l.after]), [['T1', -1, 2, 1], ['P1', 8, 1, 9]]);
+  assert.match(x.s.audit[1].detail, /T1 -1 \(2 → 1\) · P1 \+8 \(1 → 9\).*para vitrina/);
+  assert.throws(() => x.do({type: 'stock-move', kind: 'porcionado', productId: 't', qty: 1, portionProductId: 't', portions: 8, comment: 'misma torta'}), /distintos/);
+  assert.equal(visibleState(x.s, 'comercial').stockMoves?.length, 3);
+});
+
+test('porcionado del POS da costo a las porciones y la merma resta en Panorama', async () => {
+  const {costIndex} = await import('../lib/costs');
+  const {rangeReport} = await import('../lib/admin');
+  const {DAMAGE} = await import('../lib/stock-moves');
+  const x = setup();
+  x.s.products = [
+    {id: 't', code: 'T1', name: 'Pudín Oreo 1 Lb', category: 'Postres', price: 90000, stock: 3, min: 0, active: true},
+    {id: 'p', code: 'P1', name: 'PORCION PUDIN', category: 'Postres', price: 9000, stock: 0, min: 0, active: true},
+  ];
+  x.s.purchases = [{id: 'c1', vendor: 'DNEYLA', taxId: '', invoice: '1', date: '2026-12-01', receivedAt: '2026-12-01T10:00:00-05:00', actor: 't', notes: '', lines: [{productId: 't', name: 'Pudín Oreo 1 Lb', code: 'T1', qty: 4, unitCost: 40000}], total: 160000}];
+  x.do({type: 'stock-move', kind: 'porcionado', productId: 't', qty: 1, portionProductId: 'p', portions: 8, comment: 'para vitrina'});
+  assert.deepEqual(costIndex(x.s)({productId: 'p', name: 'PORCION PUDIN'}, '2026-12-03'), {unit: 5000, source: 'porciones'});
+  x.do({type: 'stock-move', kind: 'salida', productId: 't', qty: 1, reason: DAMAGE, comment: 'se dañó en la nevera'});
+  const r = rangeReport(x.s, {from: '2026-12-01', to: '2026-12-03'}, 'all', '2026-12-03');
+  assert.equal(r.losses, 40000);
+  assert.equal(r.lossUnits, 1);
+  assert.equal(r.result, -40000);
+});
+
+test('gasto desde la caja: el comercial lo registra y puede pagarlo con el efectivo', async () => {
+  const x = setup();
+  assert.equal(canCommand('comercial', 'expense'), true);
+  const base = {type: 'expense', date: '2026-12-03', vendor: 'Hielo Polar', reference: 'F-12', category: 'Insumos de operación', description: 'Bolsa de hielo', amount: 15000};
+  assert.throws(() => x.do({...base, paid: 'caja'}), /Abre la caja/);
+  x.do({type: 'open', operator: 'Sary', base: 100000});
+  const id = x.do({...base, paid: 'caja'});
+  assert.equal(x.s.admin!.bills[0].id, id);
+  assert.equal(x.s.admin!.bills[0].origin, 'pos');
+  assert.equal(x.s.admin!.bills[0].createdBy, 'centro');
+  assert.equal(x.s.movements[0].type, 'salida');
+  assert.equal(x.s.movements[0].amount, 15000);
+  assert.throws(() => x.do({...base, paid: 'pendiente'}), /Ya existe un gasto/);
+  x.do({...base, reference: 'F-13', amount: 20000, paid: 'pendiente'});
+  const v = visibleState(x.s, 'comercial');
+  assert.deepEqual(v.posExpenses!.map(b => [b.reference, b.pending]), [['F-13', 20000], ['F-12', 0]]);
+  assert.equal(v.admin, undefined);
+  assert.throws(() => x.do({...base, reference: 'F-14', amount: 1000000, paid: 'caja'}), /Efectivo insuficiente/);
+});

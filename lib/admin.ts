@@ -1,10 +1,11 @@
 import {z} from 'zod';
 import {day,expectedCash,openShift,type State,type Command} from './pos';
 import {costIndex} from './costs';
+import {DAMAGE} from './stock-moves';
 import {costOfSales,inPeriod,salesRecords} from './performance';
 import {inRange,previous,wholeMonths,type Range} from './range';
 export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de operación','Transporte','Publicidad','Mantenimiento','Otros'] as const;
-export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string};
+export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string};
 export type Account={id:string;name:string;opening:number;date:string};
 export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
 export type Recurring={id:string;vendor:string;category:string;description:string;amount:number;dueDay:number};
@@ -30,6 +31,13 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
  };
  switch(c.type){
  case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');entityId=bill(v);break;}
+ case 'expense':{
+  // Factura de gasto registrada desde el POS por la caja de la sede; puede pagarse con el efectivo de la caja.
+  const v=z.object({date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paid:z.enum(['caja','pendiente'])}).parse(c);dated();
+  check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este proveedor y número de factura.');
+  const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||'')});
+  if(v.paid==='caja')entry('pos',-v.amount,v.date,'Pago',`Gasto ${v.vendor}${v.reference?` · ${v.reference}`:''}`,billId);
+  entityId=billId;break;}
  case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(!b.paidOutside,'Este gasto viene de Loggro y ya está pagado; se conserva como histórico.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}
  case 'admin-account':{const name=text.parse(c.name);check(!a.accounts.some(x=>x.name.toLowerCase()===name.toLowerCase()),'Ya existe esa cuenta.');entityId=id();a.accounts.push({id:entityId,name,opening:amount.parse(c.opening),date:dated()});break;}
  case 'admin-pay':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');const value=positive.parse(c.amount),d=dated();check(d>=b.date,'El pago no puede ser anterior al gasto.');check(value<=outstanding(a,b),'El abono supera el saldo pendiente.');entityId=entry(text.parse(c.accountId),-value,d,'Pago',text.parse(c.reference),b.id).id;break;}
@@ -64,12 +72,15 @@ export function rangeReport(s:State,r:Range,source:SalesSource,today:string){
  const billsIn=(rr:Range)=>a.bills.filter(b=>!b.cancelled&&inRange(rr,b.date));
  const expenses=billsIn(r).reduce((n,b)=>n+b.amount,0),prevExpenses=billsIn(prevRange).reduce((n,b)=>n+b.amount,0);
  const purchases=(s.purchases||[]).filter(p=>!p.cancelledAt&&inRange(r,p.date));
+ // Mermas: productos dañados o vencidos que salieron del inventario, al costo de compra del día.
+ const losses=(rr:Range)=>{let value=0,units=0,uncosted=0;for(const m of s.stockMoves||[]){if(m.kind!=='salida'||m.reason!==DAMAGE||!inRange(rr,m.date))continue;for(const l of m.lines){const u=costOf(l,day(m.date));units+=-l.qty;if(u)value+=u.unit*-l.qty;else uncosted+=-l.qty;}}return {value,units,uncosted};};
+ const loss=losses(r),prevLoss=losses(prevRange);
  // Costo verificado: solo con meses completos y un costo registrado por cada origen con ventas en cada mes.
  const months=wholeMonths(r,today);let verified:number|null=null;
  if(months){let total=0,complete=true;for(const m of months)for(const src of source==='all'?['loggro','trial'] as const:[source]){const sold=all.some(x=>(src==='loggro')===(x.source==='loggro')&&day(x.date).startsWith(m)&&inRange(r,x.date));const c=a.costs[src+'|'+m];if(c)total+=c.amount;else if(sold)complete=false;}verified=complete&&total>0?total:null;}
  return {revenue:cos.revenue,count:cur.length,prevRevenue:prevCos.revenue,prevRange,cost:cos.cost,coverage:cos.coverage,fromPurchases:cos.fromPurchases,fromPortions:cos.fromPortions,fromCatalog:cos.fromCatalog,uncovered:cos.uncovered,uncoveredProducts:cos.uncoveredProducts,
-  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,result:cos.revenue-cos.cost-expenses,prevResult:prevCos.revenue-prevCos.cost-prevExpenses,
-  verifiedResult:verified===null||!months?null:cos.revenue-verified-expenses,verifiedCost:verified,months,
+  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,losses:loss.value,lossUnits:loss.units,lossUncosted:loss.uncosted,prevLosses:prevLoss.value,result:cos.revenue-cos.cost-expenses-loss.value,prevResult:prevCos.revenue-prevCos.cost-prevExpenses-prevLoss.value,
+  verifiedResult:verified===null||!months?null:cos.revenue-verified-expenses-loss.value,verifiedCost:verified,months,
   payments:a.entries.filter(e=>e.billId&&inRange(r,e.date)).reduce((n,e)=>n-e.amount,0),pending:a.bills.reduce((n,b)=>n+outstanding(a,b),0),
   purchasesTotal:purchases.reduce((n,p)=>n+p.total,0),purchasesCount:purchases.length};
 }
