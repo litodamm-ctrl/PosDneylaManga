@@ -10,7 +10,7 @@ const FIELDS: {key: keyof ReceiptInfo; label: string; required?: boolean; max: n
   {key: 'address', label: 'Dirección', required: true, max: 120},
   {key: 'phone', label: 'Teléfono', required: true, max: 40},
   {key: 'web', label: 'Página web', max: 80},
-  {key: 'seller', label: 'Vendedor', max: 60},
+  {key: 'seller', label: 'Vendedor (si no se sabe quién abrió la caja)', max: 60},
   {key: 'footer', label: 'Mensaje final', max: 120},
 ];
 
@@ -28,7 +28,7 @@ export default function ReceiptSettings({info, sedeName, act, busy}: {info: Rece
   }
   return <section className="panel receipt-settings">
     <div><span className="eyebrow">COMPROBANTE IMPRESO · {sedeName.toUpperCase()}</span><h2>Datos del recibo</h2>
-      <p className="muted">Encabezan cada comprobante de venta de esta sede. El vendedor es el nombre que sale en todos los comprobantes.</p>
+      <p className="muted">Encabezan cada comprobante de venta de esta sede. En «Vendedor» de cada comprobante sale quien abrió la caja de ese turno; el de aquí se usa solo si no se sabe.</p>
       <form onSubmit={save}><fieldset disabled={busy}>
         <div className="form-grid">{FIELDS.map(f => <label key={f.key} className={`field${f.key === 'name' || f.key === 'address' || f.key === 'footer' ? ' wide' : ''}`}><span>{f.label}</span><input required={f.required} maxLength={f.max} value={draft[f.key]} onChange={e => setDraft({...draft, [f.key]: e.target.value})}/></label>)}</div>
         <button className="primary" disabled={busy}>Guardar datos del recibo</button>

@@ -34,8 +34,16 @@ export const DEFAULT_RECEIPT: Record<string, ReceiptInfo> = {
   },
 };
 
-export function receiptInfo(state: State, sede: string): ReceiptInfo {
-  return {...(DEFAULT_RECEIPT[sede] ?? DEFAULT_RECEIPT.centro), ...(state.receiptInfo ?? {})};
+const titleCase = (v: string) => v.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, sp: string, ch: string) => sp + ch.toUpperCase());
+
+/**
+ * Datos del comprobante de la sede. Con una venta, el «Vendedor» es quien abrió la caja de ese turno
+ * (si no se sabe, el vendedor configurado en Datos del recibo).
+ */
+export function receiptInfo(state: State, sede: string, sale?: Pick<Sale, 'shiftId'>): ReceiptInfo {
+  const info = {...(DEFAULT_RECEIPT[sede] ?? DEFAULT_RECEIPT.centro), ...(state.receiptInfo ?? {})};
+  const operator = sale && state.shifts.find(sh => sh.id === sale.shiftId)?.operator?.trim();
+  return operator ? {...info, seller: titleCase(operator)} : info;
 }
 
 const text = (label: string, max: number, required = true) =>

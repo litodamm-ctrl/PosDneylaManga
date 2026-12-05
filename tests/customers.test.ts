@@ -200,3 +200,13 @@ test('cierre de caja con base y efectivo de ventas contados por separado', () =>
   const sh = x.s.shifts[0];
   assert.deepEqual([sh.expected, sh.counted, sh.difference, sh.baseLeft, sh.salesCash], [145000, 145000, 0, 100000, 45000]);
 });
+
+test('el vendedor del comprobante es quien abrió la caja', async () => {
+  const {receiptInfo} = await import('../lib/receipt');
+  const x = setup();
+  x.do({type: 'open', operator: 'LAURA VANESSA', base: 100000});
+  const sh = x.s.shifts[0];
+  assert.equal(receiptInfo(x.s, 'centro', {shiftId: sh.id}).seller, 'Laura Vanessa');
+  assert.equal(receiptInfo(x.s, 'centro', {shiftId: 'otro'}).seller, 'Sary Garcia');
+  assert.equal(receiptInfo(x.s, 'centro').seller, 'Sary Garcia');
+});
