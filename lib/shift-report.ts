@@ -1,0 +1,84 @@
+import type {Shift, State} from './pos';
+
+// Informe del cierre de caja (la tirilla que se imprime al cerrar el turno).
+
+export type ShiftReport = {
+  shiftId: string;
+  operator: string;
+  opened: string;
+  closed: string;
+  base: number;
+  receipts: number; // ventas pagadas (sin anuladas)
+  firstNumber?: string;
+  lastNumber?: string;
+  voided: {count: number; total: number};
+  subtotal: number;
+  discount: number;
+  total: number;
+  payments: {cash: number; card: number; transfer: number};
+  movements: {date: string; type: 'entrada' | 'salida'; amount: number; reason: string}[];
+  inflow: number;
+  outflow: number;
+  expected: number;
+  counted: number;
+  baseLeft?: number;
+  salesCash?: number;
+  difference: number;
+  correction?: Shift['correction'];
+  products: {name: string; qty: number; total: number}[];
+};
+
+export function shiftReport(state: State, shiftId: string): ShiftReport | null {
+  const sh = state.shifts.find(x => x.id === shiftId && x.closed);
+  if (!sh) return null;
+  const all = state.sales.filter(x => x.shiftId === sh.id).sort((a, b) => a.date.localeCompare(b.date));
+  const paid = all.filter(x => !x.voided);
+  const voided = all.filter(x => x.voided);
+  const movements = state.movements.filter(m => m.shiftId === sh.id).sort((a, b) => a.date.localeCompare(b.date))
+    .map(({date, type, amount, reason}) => ({date, type, amount, reason}));
+  const products = new Map<string, {name: string; qty: number; total: number}>();
+  for (const sale of paid) for (const l of sale.lines) {
+    const key = l.productId || l.name;
+    const p = products.get(key) ?? {name: l.name, qty: 0, total: 0};
+    p.qty += l.qty; p.total += l.price * l.qty;
+    products.set(key, p);
+  }
+  const sum = (f: (s: typeof paid[number]) => number) => paid.reduce((n, s) => n + f(s), 0);
+  const inflow = movements.filter(m => m.type === 'entrada').reduce((n, m) => n + m.amount, 0);
+  const outflow = movements.filter(m => m.type === 'salida').reduce((n, m) => n + m.amount, 0);
+  const payments = {cash: sum(s => s.payments.cash), card: sum(s => s.payments.card), transfer: sum(s => s.payments.transfer)};
+  const expected = sh.expected ?? sh.base + payments.cash + inflow - outflow;
+  const counted = sh.counted ?? 0;
+  return {
+    shiftId: sh.id, operator: sh.operator, opened: sh.opened, closed: sh.closed!, base: sh.base,
+    receipts: paid.length, firstNumber: all[0]?.number, lastNumber: all[all.length - 1]?.number,
+    voided: {count: voided.length, total: voided.reduce((n, s) => n + s.total, 0)},
+    subtotal: sum(s => s.subtotal), discount: sum(s => s.discount), total: sum(s => s.total),
+    payments, movements, inflow, outflow, expected, counted,
+    baseLeft: sh.baseLeft, salesCash: sh.salesCash,
+    difference: sh.difference ?? counted - expected,
+    correction: sh.correction,
+    products: [...products.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'es')),
+  };
+}
+
+/** Cierres de las últimas 24 horas: la cajera los ve para imprimir o reimprimir la tirilla. */
+export function recentClosings(state: State, now = new Date().toISOString(), hours = 24, limit = 4): ShiftReport[] {
+  const since = Date.parse(now) - hours * 3600e3;
+  return state.shifts
+    .filter(sh => sh.closed && Date.parse(sh.closed) >= since)
+    .sort((a, b) => b.closed!.localeCompare(a.closed!))
+    .slice(0, limit)
+    .map(sh => shiftReport(state, sh.id)!)
+    .filter(Boolean);
+}
+
+/** Cierres para la vista de Caja: los que envía el servidor a la cajera o, para administración, los calculados. */
+export function closingsFor(state: State, limit = 8): ShiftReport[] {
+  if (state.closingReports) return state.closingReports;
+  return state.shifts.filter(sh => sh.closed)
+    .sort((a, b) => b.closed!.localeCompare(a.closed!))
+    .slice(0, limit)
+    .map(sh => shiftReport(state, sh.id)!)
+    .filter(Boolean);
+}

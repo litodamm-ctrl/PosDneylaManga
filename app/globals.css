@@ -139,3 +139,17 @@
 .count-title{margin-top:6px!important}.count-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.count-result{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 6px;padding:12px 14px;border-radius:10px;background:#f6f2ef;font-size:13px}.count-result strong{font-size:16px}.count-result.ok{background:#e6efe9;color:#3f6b52}.count-result.warn{background:#fbefed;color:#a8574e}
 .portions-fixed{margin:0;padding:11px 12px;border:1px solid #ece4df;border-radius:8px;background:#faf7f5;font-size:14px}
 @media(max-width:520px){.count-grid{grid-template-columns:1fr}}
+
+/* Tirilla del cierre de caja */
+.shift-receipt .sh-title{text-align:center;font-weight:700;font-size:14px!important;letter-spacing:.5px;margin:2px 0 8px!important}
+.shift-receipt .sh-section{font-weight:700;border-top:1px dashed #000;padding-top:6px;margin:10px 0 3px!important}
+.shift-receipt .sr-sums p>span:last-child{white-space:nowrap}
+.shift-receipt .sr-sums p>span:first-child{min-width:0;overflow-wrap:anywhere}
+.shift-receipt .sr-sums p.strong{font-weight:700}
+.shift-receipt .sh-move{padding-left:8px;font-size:11px!important}
+.shift-receipt .sh-result{font-size:17px!important;margin:8px 0 4px!important}
+.shift-receipt .sh-products th:nth-child(3){width:30%}
+.shift-receipt .sh-sign{display:grid;gap:30px;margin-top:34px}
+.shift-receipt .sh-sign span{border-top:1px solid #000;padding-top:3px;font-size:11px;text-align:center}
+#receipt.thermal-receipt.shift-receipt[style*="58mm"] .sh-products th:nth-child(3){width:34%}
+.close-row .close-print{margin-top:8px;padding:6px 10px;font-size:12px;gap:6px}
