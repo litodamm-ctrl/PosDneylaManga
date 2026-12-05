@@ -120,7 +120,7 @@ test('las porciones toman el costo de la torta de la que salieron', () => {
     mv('2026-11-24T10:20:00-05:00', 'PORCION PUDIN', 'Entrada - Ajuste', 8), // 20 min después: no se empareja
   ]};
   const cost = costIndex(s);
-  assert.deepEqual(cost({productId: 'c', name: 'PORCION PUDIN'}, '2026-11-25'), {unit: 500, source: 'porciones'}); // torta $5.000 ÷ 10
-  assert.deepEqual(cost({productId: 'c', name: 'PORCION PUDIN'}, '2026-11-01'), {unit: 500, source: 'porciones'});
+  assert.deepEqual(cost({productId: 'c', name: 'PORCION PUDIN'}, '2026-11-25'), {unit: 625, source: 'porciones'}); // torta $5.000 ÷ 8 (aunque se registraron 10)
+  assert.deepEqual(cost({productId: 'c', name: 'PORCION PUDIN'}, '2026-11-01'), {unit: 625, source: 'porciones'});
   assert.equal(cost({name: 'PORCION TRUFA'}, '2026-11-25'), null); // porción sin torta registrada
 });

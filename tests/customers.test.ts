@@ -179,3 +179,24 @@ test('gasto desde la caja: el comercial lo registra y puede pagarlo con el efect
   assert.equal(v.admin, undefined);
   assert.throws(() => x.do({...base, reference: 'F-14', amount: 1000000, paid: 'caja'}), /Efectivo insuficiente/);
 });
+
+test('porcionar siempre da 8 porciones por torta', () => {
+  const x = setup();
+  x.s.products = [
+    {id: 't', code: 'T1', name: 'Pudín Oreo 1 Lb', category: 'Postres', price: 90000, stock: 3, min: 0, active: true},
+    {id: 'p', code: 'P1', name: 'PORCION PUDIN', category: 'Postres', price: 9000, stock: 0, min: 0, active: true},
+  ];
+  x.do({type: 'stock-move', kind: 'porcionado', productId: 't', qty: 2, portionProductId: 'p', portions: 10, comment: 'dos tortas para vitrina'});
+  assert.deepEqual([x.s.products[0].stock, x.s.products[1].stock], [1, 16]);
+});
+
+test('cierre de caja con base y efectivo de ventas contados por separado', () => {
+  const x = setup();
+  x.s.products = [{id: 'a', code: 'A', name: 'Pudín', category: 'Postres', price: 45000, stock: 5, min: 0, active: true}];
+  x.do({type: 'open', operator: 'Katia', base: 100000});
+  x.do({type: 'sale', items: [{productId: 'a', qty: 1}], payments: {cash: 45000, card: 0, transfer: 0}, received: 50000});
+  assert.throws(() => x.do({type: 'close', counted: 145000, baseLeft: 100000, salesCash: 40000}), /deben sumar/);
+  x.do({type: 'close', counted: 145000, baseLeft: 100000, salesCash: 45000});
+  const sh = x.s.shifts[0];
+  assert.deepEqual([sh.expected, sh.counted, sh.difference, sh.baseLeft, sh.salesCash], [145000, 145000, 0, 100000, 45000]);
+});

@@ -2,7 +2,7 @@
 import {useMemo, useState, type FormEvent} from 'react';
 import {ArrowDownToLine, ArrowUpFromLine, Scissors} from 'lucide-react';
 import type {Command, State} from '../lib/pos';
-import {IN_REASONS, OUT_REASONS, type StockMove} from '../lib/stock-moves';
+import {IN_REASONS, OUT_REASONS, PORTIONS_PER_CAKE, type StockMove} from '../lib/stock-moves';
 
 type Act = (c: Command, m: string) => Promise<unknown>;
 type Kind = StockMove['kind'];
@@ -35,14 +35,15 @@ export function StockMoveForm({data, act, busy, onDone, initial = 'salida'}: {da
   const products = useMemo(() => data.products.filter(p => p.active).sort((a, b) => a.name.localeCompare(b.name, 'es')), [data.products]);
   const [kind, setKind] = useState<Kind>(initial);
   const [productId, setProductId] = useState(''), [portionId, setPortionId] = useState('');
-  const [qty, setQty] = useState(1), [portions, setPortions] = useState(8);
+  const [qty, setQty] = useState(1);
+  const portions = qty * PORTIONS_PER_CAKE;
   const [reason, setReason] = useState(''), [comment, setComment] = useState('');
   const product = products.find(p => p.id === productId), portion = products.find(p => p.id === portionId);
   const reasons = kind === 'salida' ? OUT_REASONS : IN_REASONS;
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!product || (kind === 'porcionado' && !portion)) return;
-    const ok = await act({type: 'stock-move', kind, productId, qty, reason, comment, portionProductId: portionId, portions},
+    const ok = await act({type: 'stock-move', kind, productId, qty, reason, comment, portionProductId: portionId},
       kind === 'porcionado' ? 'Torta porcionada.' : kind === 'salida' ? 'Salida registrada.' : 'Ingreso registrado.');
     if (ok) onDone();
   }
@@ -55,7 +56,7 @@ export function StockMoveForm({data, act, busy, onDone, initial = 'salida'}: {da
       <ProductPick key={kind + '-p'} name={`move-${kind}`} products={products} value={productId} onChange={setProductId} title={kind === 'porcionado' ? 'Torta que se porciona' : 'Producto'} filter={kind === 'porcionado' ? p => !/porci/i.test(p.name) : undefined}/>
       <label className="field"><span>{kind === 'porcionado' ? 'Tortas' : 'Cantidad'}</span><input type="number" min={1} max={10000} required value={qty} onChange={e => setQty(Math.max(1, Math.floor(Number(e.target.value) || 1)))}/></label>
       {kind === 'porcionado'
-        ? <label className="field"><span>Porciones que salen</span><input type="number" min={1} max={10000} required value={portions} onChange={e => setPortions(Math.max(1, Math.floor(Number(e.target.value) || 1)))}/></label>
+        ? <div className="field"><span>Porciones que salen</span><p className="portions-fixed"><b>{portions}</b> ({PORTIONS_PER_CAKE} por torta)</p></div>
         : <label className="field"><span>Motivo</span><select required value={reason} onChange={e => setReason(e.target.value)}><option value="">Escoge…</option>{reasons.map(r => <option key={r}>{r}</option>)}</select></label>}
       {kind === 'porcionado' && <ProductPick key="portion" name="move-portion" products={products} value={portionId} onChange={setPortionId} title="Producto de las porciones" filter={p => /porci/i.test(p.name)}/>}
       <label className="field wide"><span>Comentario (obligatorio)</span><textarea required minLength={5} maxLength={300} rows={2} value={comment} onChange={e => setComment(e.target.value)} placeholder={kind === 'salida' ? 'Ej.: se cayó al sacarla de la vitrina; se botó.' : kind === 'ingreso' ? 'Ej.: llegaron de producción en la mañana.' : 'Ej.: torta de 1 Lb para vender por porciones en vitrina.'}/></label>

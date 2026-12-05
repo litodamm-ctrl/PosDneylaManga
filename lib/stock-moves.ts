@@ -7,6 +7,8 @@ import type {Command, State} from './pos';
 export const OUT_REASONS = ['Producto dañado o vencido', 'Consumo interno o degustación', 'Traslado a otra sede', 'Otro'] as const;
 export const IN_REASONS = ['Producción propia', 'Traslado desde otra sede', 'Devolución de cliente', 'Ajuste por conteo', 'Otro'] as const;
 export const DAMAGE = 'Producto dañado o vencido';
+/** Cada torta se corta siempre en 8 porciones (indicación de David, 5 dic 2026). */
+export const PORTIONS_PER_CAKE = 8;
 
 export type StockMoveLine = {productId: string; code: string; name: string; qty: number; before: number; after: number};
 export type StockMove = {
@@ -44,8 +46,7 @@ export function stockMoveCommand(s: State, c: Command, now: string) {
     const cake = product(c.productId, 'la torta que se porciona');
     const portion = product(c.portionProductId, 'el producto de las porciones');
     if (cake.id === portion.id) throw Error('La torta y las porciones deben ser productos distintos.');
-    const cakes = qty.parse(c.qty), portions = qty.parse(c.portions);
-    if (portions < cakes) throw Error('Las porciones deben ser al menos tantas como tortas.');
+    const cakes = qty.parse(c.qty), portions = cakes * PORTIONS_PER_CAKE;
     reason = `Torta porcionada en ${portions} ${portions === 1 ? 'porción' : 'porciones'}`;
     apply(cake, -cakes);
     apply(portion, portions);

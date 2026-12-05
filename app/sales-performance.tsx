@@ -133,6 +133,6 @@ export default function SalesPerformance({data, sede, range}: {data: State; sede
         <tbody>{[...buckets].reverse().map(b => <tr key={b.key}><td>{b.label}</td><td><b>{money(b.total)}</b></td><td>{b.count}</td><td>{money(b.average)}</td><td><Change value={b.change}/></td></tr>)}</tbody></table></div>
     </section>
 
-    <p className="muted perf-note">Periodo {rangeLabel(range)}, comparado con {rangeLabel(previous(range))}. Incluye las ventas del POS{data.loggro ? ` y el histórico de Loggro (${loggroCount} documentos en este período)` : ''}. No incluye ventas anuladas. Horas en hora de Colombia. Margen: precio de venta menos el costo promedio de las compras de cada producto hasta el día de la venta; las porciones toman el costo de la torta de la que salieron.{first ? ` Primer registro: ${local(first).toISOString().slice(0, 10)}.` : ''}</p>
+    <p className="muted perf-note">Periodo {rangeLabel(range)}, comparado con {rangeLabel(previous(range))}. Incluye las ventas del POS{data.loggro ? ` y el histórico de Loggro (${loggroCount} documentos en este período)` : ''}. No incluye ventas anuladas. Horas en hora de Colombia. Margen: precio de venta menos el costo promedio de las compras de cada producto hasta el día de la venta; las porciones toman el costo de su torta ÷ 8.{first ? ` Primer registro: ${local(first).toISOString().slice(0, 10)}.` : ''}</p>
   </div>;
 }

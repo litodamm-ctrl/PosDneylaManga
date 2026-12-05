@@ -12,7 +12,7 @@ export type Product={id:string;code:string;name:string;category:string;price:num
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
 export type Payments={cash:number;card:number;transfer:number};
 export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string};
-export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number};
+export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number;baseLeft?:number;salesCash?:number;correction?:{previousCounted:number;previousDifference:number;date:string;note:string}};
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
 export type Audit={id:string;date:string;action:string;detail:string;actor?:string};
@@ -59,7 +59,10 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
    assert(!openShift(s),'Ya hay una caja abierta.');const operator=required.max(80).parse(cmd.operator),base=int.parse(cmd.base);const sh={id:id(),operator,base,opened:now};s.shifts.unshift(sh);entityId=sh.id;audit('Apertura de caja',`${operator} · base ${base}`);break;
  }
  case 'close':{
-   const sh=needShift(),counted=int.parse(cmd.counted);const expected=expectedCash(s,sh);assert(expected>=0,'Revisa los movimientos: el efectivo esperado no puede ser negativo.');Object.assign(sh,{closed:now,counted,expected,difference:counted-expected});entityId=sh.id;audit('Cierre de caja',`${sh.operator} · diferencia ${counted-expected}`);break;
+   const sh=needShift(),counted=int.parse(cmd.counted);const expected=expectedCash(s,sh);assert(expected>=0,'Revisa los movimientos: el efectivo esperado no puede ser negativo.');
+   // La base y el efectivo de ventas se cuentan por separado; deben sumar lo contado.
+   const parts=cmd.baseLeft===undefined&&cmd.salesCash===undefined?null:{baseLeft:int.parse(cmd.baseLeft),salesCash:int.parse(cmd.salesCash)};assert(!parts||parts.baseLeft+parts.salesCash===counted,'La base y el efectivo de ventas deben sumar lo contado.');
+   Object.assign(sh,{closed:now,counted,expected,difference:counted-expected},parts??{});entityId=sh.id;audit('Cierre de caja',`${sh.operator} · diferencia ${counted-expected}`);break;
  }
  case 'movement':{
    const sh=needShift(),amount=int.min(1).parse(cmd.amount),reason=required.parse(cmd.reason),type=z.enum(['entrada','salida']).parse(cmd.direction);

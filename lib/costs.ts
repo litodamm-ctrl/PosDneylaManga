@@ -1,4 +1,5 @@
 import type {State} from './pos';
+import {PORTIONS_PER_CAKE} from './stock-moves';
 // Misma normalización de nombres que la importación de Loggro (lib/loggro-extra.ts).
 const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/·/g, ' ').replace(/\blibras?\b/g, 'lb').replace(/\s+/g, ' ').trim();
 
@@ -112,7 +113,7 @@ export function portionings(state: State, cakeCost: (line: {name: string; produc
     if (!cake || !portion) continue;
     const unit = cakeCost({name: cake.name, productId: cake.productId}, localDay(m.date));
     if (unit === null) continue;
-    out.push({date: m.date, portion: portion.name, portions: portion.qty, cake: cake.name, cakeCost: unit * -cake.qty});
+    out.push({date: m.date, portion: portion.name, portions: -cake.qty * PORTIONS_PER_CAKE, cake: cake.name, cakeCost: unit * -cake.qty});
   }
   for (const e of entries) {
     const t = Date.parse(e.date);
@@ -124,7 +125,8 @@ export function portionings(state: State, cakeCost: (line: {name: string; produc
     const cakes = Math.abs(hit.m.qty);
     const unit = cakeCost({name: hit.m.item}, localDay(hit.m.date));
     if (unit === null) continue;
-    out.push({date: e.date, portion: e.item, portions: e.qty, cake: hit.m.item, cakeCost: unit * cakes});
+    // Cada torta da 8 porciones, aunque en Loggro a veces se registraron otras cantidades.
+    out.push({date: e.date, portion: e.item, portions: cakes * PORTIONS_PER_CAKE, cake: hit.m.item, cakeCost: unit * cakes});
   }
   return out;
 }
