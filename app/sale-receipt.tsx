@@ -19,6 +19,7 @@ export default function SaleReceipt({sale, info, preview = false}: {sale: Sale; 
     <div className="sr-meta">
       <p><b>Comprobante de Venta:</b> No. {sale.number}</p>
       <p><b>Fecha:</b> {receiptDate(sale.date)}</p>
+      {sale.offline && (sale.offline.syncedAt ? <p><b>Ref. sin conexión:</b> {sale.offline.ref}</p> : <p><b>Venta sin conexión:</b> número provisional</p>)}
       <p><b>Cliente:</b> {customer}</p>
       <p><b>Medio de pago:</b> {paymentMethods(sale, money)}</p>
       <p><b>Forma de pago:</b> Contado</p>

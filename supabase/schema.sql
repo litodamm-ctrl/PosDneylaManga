@@ -59,6 +59,43 @@ grant usage on schema public to service_role;
 grant select, insert, update, delete on public.pos_state, public.loggro_imports, public.pos_usuarios, public.pos_sessions, public.pos_login_attempts to service_role;
 revoke all on public.pos_state, public.loggro_imports, public.pos_usuarios, public.pos_sessions, public.pos_login_attempts from anon, authenticated;
 
+-- Soporte de cada cierre de caja: el informe tal como quedó al cerrar (no se modifica;
+-- solo se suman las impresiones de la tirilla).
+create table if not exists public.pos_cierres (
+  shift_id text primary key,
+  sede text not null check (sede in ('manga', 'centro')),
+  number text not null,
+  operator text not null,
+  opened_at timestamptz not null,
+  closed_at timestamptz not null,
+  total bigint not null,
+  expected bigint not null,
+  counted bigint not null,
+  difference bigint not null,
+  report jsonb not null,
+  prints jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists pos_cierres_sede_closed on public.pos_cierres (sede, closed_at desc);
+
+create or replace function public.pos_cierres_inmutable() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.shift_id is distinct from old.shift_id or new.sede is distinct from old.sede or new.number is distinct from old.number
+    or new.closed_at is distinct from old.closed_at or new.counted is distinct from old.counted or new.expected is distinct from old.expected
+    or new.difference is distinct from old.difference or new.total is distinct from old.total or new.report is distinct from old.report then
+    raise exception 'El soporte del cierre de caja no se puede modificar.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists pos_cierres_inmutable on public.pos_cierres;
+create trigger pos_cierres_inmutable before update on public.pos_cierres for each row execute function public.pos_cierres_inmutable();
+revoke all on function public.pos_cierres_inmutable() from public, anon, authenticated;
+
+alter table public.pos_cierres enable row level security;
+grant select, insert, update on public.pos_cierres to service_role;
+revoke all on public.pos_cierres from anon, authenticated;
+
 -- Funciones de administración para el SQL Editor. No se exponen por la API.
 create schema if not exists pos_admin;
 revoke all on schema pos_admin from public, anon, authenticated, service_role;

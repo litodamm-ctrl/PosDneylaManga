@@ -20,13 +20,14 @@ export default function ShiftReceipt({report: r, info}: {report: ShiftReport; in
       <span>Dir.: {info.address}</span>
       <span>Tel.: {info.phone}</span>
     </div>
-    <p className="sh-title">CIERRE DE CAJA</p>
+    <p className="sh-title">CIERRE DE CAJA {r.number === 'Provisional' ? 'PROVISIONAL' : r.number}</p>
     <div className="sr-meta">
       <p><b>Cajero(a):</b> {titleCase(r.operator)}</p>
       <p><b>Apertura:</b> {receiptDate(r.opened)}</p>
       <p><b>Cierre:</b> {receiptDate(r.closed)}</p>
       <p><b>Recibos:</b> {r.receipts}{r.firstNumber && r.lastNumber ? ` · ${r.firstNumber === r.lastNumber ? r.firstNumber : `${r.firstNumber} a ${r.lastNumber}`}` : ''}</p>
       {r.voided.count > 0 && <p><b>Anuladas:</b> {r.voided.count} · {money(r.voided.total)}</p>}
+      {!!r.offlineSales && <p><b>Ventas sin conexión:</b> {r.offlineSales}</p>}
     </div>
 
     <p className="sh-section">VENTAS POR MEDIO DE PAGO</p>

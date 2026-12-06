@@ -12,8 +12,8 @@ import type {ShiftReport} from './shift-report';
 export type Product={id:string;code:string;name:string;category:string;price:number;stock:number;min:number;active:boolean;source?:string;sourceId?:string;stockKnown?:boolean;cost?:number;sourceUnit?:string|null;image?:string|null;lastInventoryEntry?:string};
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
 export type Payments={cash:number;card:number;transfer:number};
-export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string};
-export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number;baseLeft?:number;salesCash?:number;correction?:{previousCounted:number;previousDifference:number;date:string;note:string}};
+export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string;offline?:{ref:string;at:string;syncedAt:string}};
+export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number;baseLeft?:number;salesCash?:number;correction?:{previousCounted:number;previousDifference:number;date:string;note:string};number?:string;offline?:boolean};
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
 export type Audit={id:string;date:string;action:string;detail:string;actor?:string};
@@ -42,9 +42,14 @@ function makeLines(s:State,items:unknown):Line[]{
  const input=lineInput.parse(items), ids=new Set<string>();
  return input.map(x=>{assert(!ids.has(x.productId),'Producto repetido.');ids.add(x.productId);const p=s.products.find(p=>p.id===x.productId&&p.active);assert(p,'Producto no disponible.');assert(p.price>0,'Este producto requiere configurar su precio antes de venderlo.');return {productId:p.id,code:p.code,name:p.name,price:p.price,qty:x.qty};});
 }
+/** Acciones que la caja puede guardar sin internet y enviar después. */
+export const OFFLINE_COMMANDS=['open','sale','close'];
 export function applyCommand(original:State,cmd:Command,requestId:string,now=new Date().toISOString()):{state:State;entityId?:string}{
  if(original.processed[requestId])return {state:original,...original.processed[requestId]};
  const s:State=structuredClone(original);let entityId:string|undefined;
+ const serverNow=now,offline=cmd.offlineAt!==undefined;
+ // Ventas hechas sin internet: se guardan con la hora en que ocurrieron (hasta 7 días atrás).
+ if(offline){assert(OFFLINE_COMMANDS.includes(cmd.type),'Esta acción no se puede guardar sin conexión.');const t=Date.parse(String(cmd.offlineAt));assert(Number.isFinite(t)&&t<=Date.parse(serverNow)+5*60e3&&t>=Date.parse(serverNow)-7*864e5,'La hora guardada sin conexión no es válida.');now=new Date(t).toISOString();}
  const id=()=>crypto.randomUUID();
  const audit=(action:string,detail:string)=>s.audit.unshift({id:id(),date:now,action,detail,actor:typeof cmd.actor==='string'?cmd.actor:undefined});
  const needShift=()=>{const v=openShift(s);assert(v,'Abre la caja antes de registrar este movimiento.');return v;};
@@ -57,13 +62,13 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
  case 'expense':{entityId=adminCommand(s,cmd,now);break;}
  case 'customer-import-loggro':{entityId=importLoggroCustomers(s,now,typeof cmd.actor==='string'?cmd.actor:'');break;}
  case 'open':{
-   assert(!openShift(s),'Ya hay una caja abierta.');const operator=required.max(80).parse(cmd.operator),base=int.parse(cmd.base);const sh={id:id(),operator,base,opened:now};s.shifts.unshift(sh);entityId=sh.id;audit('Apertura de caja',`${operator} · base ${base}`);break;
+   assert(!openShift(s),'Ya hay una caja abierta.');const operator=required.max(80).parse(cmd.operator),base=int.parse(cmd.base);const shiftId=cmd.id===undefined?id():z.string().uuid().parse(cmd.id);assert(!s.shifts.some(x=>x.id===shiftId),'Esa caja ya fue registrada.');const sh:Shift={id:shiftId,operator,base,opened:now,...(offline?{offline:true}:{})};s.shifts.unshift(sh);entityId=sh.id;audit('Apertura de caja',`${operator} · base ${base}`);break;
  }
  case 'close':{
-   const sh=needShift(),counted=int.parse(cmd.counted);const expected=expectedCash(s,sh);assert(expected>=0,'Revisa los movimientos: el efectivo esperado no puede ser negativo.');
+   const sh=needShift(),counted=int.parse(cmd.counted);if(cmd.shiftId!==undefined)assert(cmd.shiftId===sh.id,'Esa caja ya no está abierta.');const expected=expectedCash(s,sh);assert(expected>=0,'Revisa los movimientos: el efectivo esperado no puede ser negativo.');
    // La base y el efectivo de ventas se cuentan por separado; deben sumar lo contado.
    const parts=cmd.baseLeft===undefined&&cmd.salesCash===undefined?null:{baseLeft:int.parse(cmd.baseLeft),salesCash:int.parse(cmd.salesCash)};assert(!parts||parts.baseLeft+parts.salesCash===counted,'La base y el efectivo de ventas deben sumar lo contado.');
-   Object.assign(sh,{closed:now,counted,expected,difference:counted-expected},parts??{});entityId=sh.id;audit('Cierre de caja',`${sh.operator} · diferencia ${counted-expected}`);break;
+   Object.assign(sh,{closed:now,counted,expected,difference:counted-expected},parts??{});sh.number=`CC-${String(s.shifts.filter(x=>x.closed).length).padStart(5,'0')}`;entityId=sh.id;audit('Cierre de caja',`${sh.operator} · diferencia ${counted-expected}`);break;
  }
  case 'movement':{
    const sh=needShift(),amount=int.min(1).parse(cmd.amount),reason=required.parse(cmd.reason),type=z.enum(['entrada','salida']).parse(cmd.direction);
@@ -84,12 +89,15 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
  }
  case 'sale':{
    const sh=needShift();let order:Order|undefined;
+   if(cmd.shiftId!==undefined)assert(cmd.shiftId===sh.id,'La caja donde se hizo esta venta sin conexión ya no está abierta.');
+   assert(!(offline&&cmd.orderId),'Los pedidos se cobran con conexión.');if(offline&&now<sh.opened)now=sh.opened;
+   const offlineRef=offline?z.string().trim().min(1).max(30).parse(cmd.offlineId):'';
    if(cmd.orderId){order=s.orders.find(x=>x.id===cmd.orderId);assert(order&&!['Cancelado','Entregado'].includes(order.status),'El pedido ya no está pendiente.');}
    const lines=order?structuredClone(order.lines):makeLines(s,cmd.items);const subtotal=sum(lines);const discount=order?order.discount:int.parse(cmd.discount??0);assert(discount<subtotal,'El descuento debe ser menor al subtotal.');const total=subtotal-discount;
    const payments=z.object({cash:int,card:int,transfer:int}).parse(cmd.payments);assert(payments.cash+payments.card+payments.transfer===total,'La suma de los pagos debe ser igual al total.');const received=int.parse(cmd.received??payments.cash);assert(received>=payments.cash,'El efectivo recibido es insuficiente.');assert(payments.cash>0||received===0,'No hay pago en efectivo.');
    for(const line of lines){const p=s.products.find(x=>x.id===line.productId);assert(p&&p.active,`Producto no disponible: ${line.name}`);assert(Number.isSafeInteger(p.stock-line.qty)&&p.stock-line.qty>=-1000000000,'El saldo supera el límite permitido.');if(p.stockKnown===false||p.stock<line.qty)audit('Venta con inventario pendiente',`${p.code} · saldo ${p.stock} → ${p.stock-line.qty}${p.stockKnown===false?' · base sin verificar':''}`);p.stock-=line.qty;}
-   const sale:Sale={id:id(),number:`PR-${String(s.sales.length+1).padStart(5,'0')}`,date:now,shiftId:sh.id,customer:order?.customer||txt.parse(cmd.customer??'')||'Consumidor final',notes:order?.notes||txt.parse(cmd.notes??''),lines,subtotal,discount,total,payments,received,change:received-payments.cash,orderId:order?.id};
-   s.sales.unshift(sale);entityId=sale.id;if(order){order.status='Entregado';order.saleId=sale.id;}audit('Venta registrada',`${sale.number} · ${total}`);break;
+   const sale:Sale={id:id(),number:`PR-${String(s.sales.length+1).padStart(5,'0')}`,date:now,shiftId:sh.id,customer:order?.customer||txt.parse(cmd.customer??'')||'Consumidor final',notes:order?.notes||txt.parse(cmd.notes??''),lines,subtotal,discount,total,payments,received,change:received-payments.cash,orderId:order?.id,...(offline?{offline:{ref:offlineRef,at:now,syncedAt:serverNow}}:{})};
+   s.sales.unshift(sale);entityId=sale.id;if(order){order.status='Entregado';order.saleId=sale.id;}audit('Venta registrada',`${sale.number} · ${total}${offline?` · sin conexión ${offlineRef}`:''}`);break;
  }
  case 'void':{
    const sh=needShift(),sale=s.sales.find(x=>x.id===cmd.saleId);assert(sale&&!sale.voided,'Venta no disponible para anulación.');assert(sale.shiftId===sh.id,'Solo puedes anular ventas de la caja actualmente abierta.');assert(expectedCash(s,sh)>=sale.payments.cash,'No hay suficiente efectivo para registrar el reintegro.');const reason=required.parse(cmd.reason);sale.voided=now;sale.voidReason=reason;

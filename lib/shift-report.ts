@@ -4,6 +4,7 @@ import type {Shift, State} from './pos';
 
 export type ShiftReport = {
   shiftId: string;
+  number: string; // consecutivo del cierre por sede: CC-00001
   operator: string;
   opened: string;
   closed: string;
@@ -26,7 +27,15 @@ export type ShiftReport = {
   difference: number;
   correction?: Shift['correction'];
   products: {name: string; qty: number; total: number}[];
+  offlineSales?: number; // ventas hechas sin conexión en el turno
 };
+
+/** Consecutivo del cierre. Los cierres anteriores al consecutivo se numeran por fecha de cierre. */
+export function closingNumber(state: State, sh: Shift): string {
+  if (sh.number) return sh.number;
+  const closed = state.shifts.filter(x => x.closed).sort((a, b) => a.closed!.localeCompare(b.closed!));
+  return `CC-${String(closed.findIndex(x => x.id === sh.id) + 1).padStart(5, '0')}`;
+}
 
 export function shiftReport(state: State, shiftId: string): ShiftReport | null {
   const sh = state.shifts.find(x => x.id === shiftId && x.closed);
@@ -50,7 +59,7 @@ export function shiftReport(state: State, shiftId: string): ShiftReport | null {
   const expected = sh.expected ?? sh.base + payments.cash + inflow - outflow;
   const counted = sh.counted ?? 0;
   return {
-    shiftId: sh.id, operator: sh.operator, opened: sh.opened, closed: sh.closed!, base: sh.base,
+    shiftId: sh.id, number: closingNumber(state, sh), operator: sh.operator, opened: sh.opened, closed: sh.closed!, base: sh.base,
     receipts: paid.length, firstNumber: all[0]?.number, lastNumber: all[all.length - 1]?.number,
     voided: {count: voided.length, total: voided.reduce((n, s) => n + s.total, 0)},
     subtotal: sum(s => s.subtotal), discount: sum(s => s.discount), total: sum(s => s.total),
@@ -59,6 +68,7 @@ export function shiftReport(state: State, shiftId: string): ShiftReport | null {
     difference: sh.difference ?? counted - expected,
     correction: sh.correction,
     products: [...products.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'es')),
+    offlineSales: paid.filter(x => x.offline).length,
   };
 }
 
@@ -75,7 +85,11 @@ export function recentClosings(state: State, now = new Date().toISOString(), hou
 
 /** Cierres para la vista de Caja: los que envía el servidor a la cajera o, para administración, los calculados. */
 export function closingsFor(state: State, limit = 8): ShiftReport[] {
-  if (state.closingReports) return state.closingReports;
+  if (state.closingReports) {
+    // A la cajera le llegan los cierres resumidos; los cerrados en este equipo sin conexión se calculan aquí.
+    const local = state.shifts.filter(sh => sh.closed && !state.closingReports!.some(r => r.shiftId === sh.id)).map(sh => shiftReport(state, sh.id)!).filter(Boolean);
+    return [...local, ...state.closingReports];
+  }
   return state.shifts.filter(sh => sh.closed)
     .sort((a, b) => b.closed!.localeCompare(a.closed!))
     .slice(0, limit)

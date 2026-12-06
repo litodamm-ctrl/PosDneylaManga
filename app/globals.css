@@ -153,3 +153,33 @@
 .shift-receipt .sh-sign span{border-top:1px solid #000;padding-top:3px;font-size:11px;text-align:center}
 #receipt.thermal-receipt.shift-receipt[style*="58mm"] .sh-products th:nth-child(3){width:34%}
 .close-row .close-print{margin-top:8px;padding:6px 10px;font-size:12px;gap:6px}
+
+/* Ventas sin conexión, versión nueva y soporte de cierres */
+.offline-status{display:grid;gap:8px;margin:0 0 22px}
+.offline-banner{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;border:1px solid var(--line,#eadfd8);background:#fbf6f1;color:var(--ink,#3d2b2b)}
+.offline-banner>svg{flex:none;color:#9b6b5b}
+.offline-banner>div{display:grid;gap:2px;flex:1;min-width:0}
+.offline-banner strong{font-size:13px}
+.offline-banner span{font-size:11.5px;color:var(--muted,#7d6b66)}
+.offline-banner>button{flex:none;display:inline-flex;align-items:center;gap:6px}
+.offline-banner.off{background:#fff3e8;border-color:#f1cfb0}
+.offline-banner.off>svg{color:#c06a1d}
+.offline-banner.warn{background:#fff1f0;border-color:#f2c4c0;align-items:flex-start}
+.offline-banner.warn>svg{color:#b3423a;margin-top:2px}
+.offline-items{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:8px}
+.offline-items li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid #f2d6d3}
+.offline-items li>span:first-child{display:grid;gap:2px;min-width:0}
+.offline-items b{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.offline-items small{font-size:12px;color:#9a4a43}
+.offline-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.offline-actions button{padding:6px 10px;font-size:12px}
+.link-button{background:none;border:0;padding:4px 6px;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:4px}
+.closings-panel .panel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.closings-panel .panel-heading small{display:block;font-size:12px}
+.closings-panel input[type=month]{padding:6px 9px;border-radius:10px;border:1px solid var(--line,#eadfd8);font:inherit;font-size:13px;background:#fff}
+.closings-panel .close-row small{display:flex;align-items:center;gap:4px}
+.closings-panel .close-actions{display:flex;gap:6px;flex-wrap:wrap}
+.closings-loading{padding:0 18px}
+.closing-pdf{margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px}
+.closing-status{text-align:center;font-size:12.5px;margin:8px 0 0}
+.tag+.tag{margin-left:4px}

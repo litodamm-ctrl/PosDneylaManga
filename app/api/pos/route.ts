@@ -5,6 +5,8 @@ import {canCommand, visibleState} from '../../../lib/permissions';
 import {applyCommand, type State} from '../../../lib/pos';
 import {mergeSnapshot, validateSnapshot} from '../../../lib/loggro';
 import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
+import {saveClosing} from '../../../lib/closings';
+import {shiftReport} from '../../../lib/shift-report';
 import type {SedeId} from '../../../lib/sedes';
 
 export const dynamic = 'force-dynamic';
@@ -86,11 +88,18 @@ export async function POST(req: Request) {
     if (!row) return json({error: 'Primero carga el punto de venta.'}, 409);
     const state: State = JSON.parse(row.payload);
     if (state.processed[body.requestId]) return json({state: visibleState(state, user.rol), revision: row.revision, ...state.processed[body.requestId]});
-    if (row.revision !== body.revision) return json({error: 'La caja cambió en otra pestaña. Actualizamos los datos; revisa y vuelve a intentar.', state: visibleState(state, user.rol), revision: row.revision}, 409);
+    // Lo guardado sin conexión ya ocurrió: se aplica sobre el estado más reciente, sin exigir la misma revisión.
+    const offline = body.command.offlineAt !== undefined;
+    if (!offline && row.revision !== body.revision) return json({error: 'La caja cambió en otra pestaña. Actualizamos los datos; revisa y vuelve a intentar.', state: visibleState(state, user.rol), revision: row.revision}, 409);
 
     const result = applyCommand(state, {...body.command, actor: user.usuario}, body.requestId);
-    if (!(await saveState(sede, result.state, body.revision))) return json({error: 'Otro movimiento se guardó primero. Actualiza antes de reintentar.'}, 409);
-    return json({state: visibleState(result.state, user.rol), revision: body.revision + 1, entityId: result.entityId});
+    if (!(await saveState(sede, result.state, row.revision))) return json({error: 'Otro movimiento se guardó primero. Actualiza antes de reintentar.'}, 409);
+    if (body.command.type === 'close' && result.entityId) {
+      const report = shiftReport(result.state, result.entityId);
+      // Si falla, el soporte se guarda la próxima vez que se consulten los cierres.
+      if (report) await saveClosing(sede, report).catch(e => console.error('Closing support not saved', e));
+    }
+    return json({state: visibleState(result.state, user.rol), revision: row.revision + 1, entityId: result.entityId});
   } catch (e) {
     return failure(e, 400);
   }
