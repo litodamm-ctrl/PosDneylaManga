@@ -90,8 +90,11 @@ export default function POS(){
  // Al volver la conexión: datos frescos y envío de lo pendiente.
  useEffect(()=>{if(!ready)return;if(online&&!wasOnline.current){load();flushPrints();}wasOnline.current=online;},[online,ready]);
  useEffect(()=>{if(!ready||!online||!queue.some(q=>q.status==='pending'))return;sync();const t=setInterval(()=>sync(),20000);return()=>clearInterval(t);},[ready,online,queue]);
- // Versión nueva publicada: se recarga sola cuando no hay venta ni ventana abierta.
- useEffect(()=>{if(updateReady&&online&&!cart.length&&!modal&&!busy&&!syncBusy)location.reload();},[updateReady,online,cart.length,modal,busy,syncBusy]);
+ // Versión nueva publicada: se recarga sola cuando no hay venta, ventana ni formulario en uso
+ // (nadie ha escrito ni tocado la pantalla en el último minuto, o la pestaña está en segundo plano).
+ const lastTouch=useRef(Date.now());
+ useEffect(()=>{const touch=()=>{lastTouch.current=Date.now();};window.addEventListener('keydown',touch,true);window.addEventListener('pointerdown',touch,true);window.addEventListener('input',touch,true);return()=>{window.removeEventListener('keydown',touch,true);window.removeEventListener('pointerdown',touch,true);window.removeEventListener('input',touch,true);};},[]);
+ useEffect(()=>{if(!updateReady)return;const tryReload=()=>{if(!online||cart.length||modal||busy||syncBusy)return;const el=document.activeElement;const typing=!!el&&el.matches('input,textarea,select')&&!(el as HTMLInputElement).readOnly;const idle=document.hidden||Date.now()-lastTouch.current>60000;if(idle&&!typing)location.reload();};tryReload();const t=setInterval(tryReload,15000);return()=>clearInterval(t);},[updateReady,online,cart.length,modal,busy,syncBusy]);
  // La aplicación queda guardada en el equipo para abrir sin internet.
  useEffect(()=>{if(process.env.NODE_ENV!=='production'||!('serviceWorker' in navigator))return;
   navigator.serviceWorker.register('/sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{
