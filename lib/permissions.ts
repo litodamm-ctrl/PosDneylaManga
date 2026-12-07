@@ -4,10 +4,8 @@ import {supplierDirectory} from './suppliers';
 import {outstanding} from './admin';
 import {recentClosings} from './shift-report';
 export type Role='comercial'|'administrativo';
-// El cajero puede anular ('void') solo con la autorización de la persona a cargo: la valida /api/pos.
+// El cajero puede anular ('void') con el motivo y el nombre de la persona a cargo que autoriza.
 export function canCommand(role:Role,type:string){return role==='administrativo'||['sale','open','close','void','order','order-status','product','stock-entry','import','purchase','supplier','customer','stock-move','expense'].includes(type);}
-/** Quién puede autorizar una anulación del cajero: un administrativo activo de esa sede o uno general. */
-export function canAuthorizeVoid(user:{rol:Role;sede:string|null;activo:boolean},sede:string){return user.activo&&user.rol==='administrativo'&&(!user.sede||user.sede===sede);}
 export function visibleState(state:State,role:Role,now=new Date().toISOString()):State{
  if(role==='administrativo')return state;
  const shift=openShift(state),today=day(now);

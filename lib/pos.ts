@@ -107,8 +107,8 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
  }
  case 'void':{
    const sh=needShift(),sale=s.sales.find(x=>x.id===cmd.saleId);assert(sale&&!sale.voided,'Venta no disponible para anulación.');assert(sale.shiftId===sh.id,'Solo puedes anular ventas de la caja actualmente abierta.');assert(expectedCash(s,sh)>=sale.payments.cash,'No hay suficiente efectivo para registrar el reintegro.');const reason=required.parse(cmd.reason);
-   // La autoriza la persona a cargo: el servidor valida su usuario y clave antes de llegar aquí.
-   const authorizedBy=typeof cmd.authorizedBy==='string'?cmd.authorizedBy.trim():'';assert(authorizedBy&&authorizedBy.length<=80,'La anulación necesita la autorización de la persona a cargo.');
+   // La autoriza la persona a cargo: el cajero escribe su nombre; si anula el administrativo, queda él.
+   const authorizedBy=typeof cmd.authorizedBy==='string'?cmd.authorizedBy.trim().replace(/\s+/g,' '):'';assert(authorizedBy&&authorizedBy.length<=80,'La anulación necesita la autorización de la persona a cargo.');
    sale.voided=now;sale.voidReason=reason;sale.voidAuthorizedBy=authorizedBy;if(typeof cmd.actor==='string')sale.voidedBy=cmd.actor;
    for(const l of sale.lines){const p=s.products.find(x=>x.id===l.productId);assert(p,'Producto no encontrado.');p.stock+=l.qty;}
    if(sale.orderId){const order=s.orders.find(x=>x.id===sale.orderId);if(order){order.status='Cancelado';}}

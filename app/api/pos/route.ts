@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {initialMangaState as initialState} from '../../../lib/manga';
-import {authorizeVoid, resolveSede, sameOrigin, session, sedesFor} from '../../../lib/pos-auth';
+import {resolveSede, sameOrigin, session, sedesFor} from '../../../lib/pos-auth';
 import {canCommand, visibleState} from '../../../lib/permissions';
 import {applyCommand, type Command, type State} from '../../../lib/pos';
 import {mergeSnapshot, validateSnapshot} from '../../../lib/loggro';
@@ -84,21 +84,10 @@ export async function POST(req: Request) {
     if (!sede || (body.sede && body.sede !== sede)) return json({error: 'No tienes acceso a esa sede.'}, 403);
     if (!canCommand(user.rol, body.command.type)) return json({error: 'Esta operación requiere el usuario administrativo.'}, 403);
 
-    // La clave de quien autoriza nunca pasa al estado guardado.
-    const {authorization, ...rest} = body.command;
-    delete rest.authorizedBy; // solo lo pone el servidor
-    let command: Command = rest;
-    if (command.type === 'void') {
-      // Toda anulación queda con quien la autorizó: el administrativo se autoriza a sí mismo;
-      // el cajero necesita el usuario y la clave de un administrativo de la sede.
-      let by = user.usuario;
-      if (user.rol !== 'administrativo') {
-        const auth = await authorizeVoid(authorization, sede);
-        if (!auth.ok) return json({error: auth.error}, auth.status);
-        by = auth.usuario;
-      }
-      command = {...rest, authorizedBy: by};
-    }
+    const command: Command = {...body.command};
+    delete command.authorization; // campo de versiones anteriores, no se guarda
+    // El cajero escribe el nombre de quien autoriza la anulación; si anula el administrativo, queda él.
+    if (command.type === 'void' && user.rol === 'administrativo') command.authorizedBy = user.usuario;
 
     const row = await readState(sede);
     if (!row) return json({error: 'Primero carga el punto de venta.'}, 409);
