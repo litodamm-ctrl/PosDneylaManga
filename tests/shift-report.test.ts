@@ -29,7 +29,7 @@ test('closing report adds up sales, cash, count and products', () => {
   assert.equal(r.operator, 'LAURA VANESSA');
   assert.equal(r.receipts, 3);
   assert.deepEqual(r.voided, {count: 1, total: b.price});
-  assert.deepEqual(r.payments, {cash: a.price * 2, card: b.price - 1000, transfer: a.price});
+  assert.deepEqual(r.payments, {cash: a.price * 2, card: b.price - 1000, transfer: a.price, rappi: 0});
   assert.equal(r.subtotal, a.price * 3 + b.price);
   assert.equal(r.discount, 1000);
   assert.equal(r.total, a.price * 3 + b.price - 1000);

@@ -35,9 +35,15 @@ export default function ShiftReceipt({report: r, info}: {report: ShiftReport; in
       <Row label="Efectivo" value={money(r.payments.cash)}/>
       <Row label="Tarjeta (datáfono)" value={money(r.payments.card)}/>
       <Row label="Transferencia" value={money(r.payments.transfer)}/>
+      <Row label="Rappi" value={money(r.payments.rappi ?? 0)}/>
       {r.discount > 0 && <><Row label="Subtotal" value={money(r.subtotal)}/><Row label="Descuentos" value={money(-r.discount)}/></>}
       <Row label="TOTAL VENTAS" value={money(r.total)} strong/>
     </div>
+
+    {!!r.rappiOrders?.length && <>
+      <p className="sh-section">PEDIDOS RAPPI</p>
+      <div className="sr-sums">{r.rappiOrders.map(o => <p className="sh-move" key={o.number}><span>{o.number} · Ref. {o.reference}</span><span>{money(o.total)}</span></p>)}</div>
+    </>}
 
     <p className="sh-section">EFECTIVO EN CAJA</p>
     <div className="sr-sums">

@@ -16,7 +16,8 @@ export type ShiftReport = {
   subtotal: number;
   discount: number;
   total: number;
-  payments: {cash: number; card: number; transfer: number};
+  payments: {cash: number; card: number; transfer: number; rappi?: number};
+  rappiOrders?: {number: string; reference: string; total: number}[]; // para cruzar con el reporte de Rappi
   movements: {date: string; type: 'entrada' | 'salida'; amount: number; reason: string}[];
   inflow: number;
   outflow: number;
@@ -55,7 +56,8 @@ export function shiftReport(state: State, shiftId: string): ShiftReport | null {
   const sum = (f: (s: typeof paid[number]) => number) => paid.reduce((n, s) => n + f(s), 0);
   const inflow = movements.filter(m => m.type === 'entrada').reduce((n, m) => n + m.amount, 0);
   const outflow = movements.filter(m => m.type === 'salida').reduce((n, m) => n + m.amount, 0);
-  const payments = {cash: sum(s => s.payments.cash), card: sum(s => s.payments.card), transfer: sum(s => s.payments.transfer)};
+  const payments = {cash: sum(s => s.payments.cash), card: sum(s => s.payments.card), transfer: sum(s => s.payments.transfer), rappi: sum(s => s.payments.rappi ?? 0)};
+  const rappiOrders = paid.filter(s => s.payments.rappi).map(s => ({number: s.number, reference: s.reference ?? '', total: s.total}));
   const expected = sh.expected ?? sh.base + payments.cash + inflow - outflow;
   const counted = sh.counted ?? 0;
   return {
@@ -69,6 +71,7 @@ export function shiftReport(state: State, shiftId: string): ShiftReport | null {
     correction: sh.correction,
     products: [...products.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'es')),
     offlineSales: paid.filter(x => x.offline).length,
+    rappiOrders,
   };
 }
 

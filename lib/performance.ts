@@ -6,7 +6,7 @@ import {bounds, days, previous, type Range} from './range';
 // y las agrupa por día, semana o mes en hora de Colombia (UTC-5, sin horario de verano).
 
 export type Granularity = 'day' | 'week' | 'month';
-export type Method = 'cash' | 'card' | 'transfer' | 'other';
+export type Method = 'cash' | 'card' | 'transfer' | 'rappi' | 'other';
 export type SaleRecord = {date: string; total: number; payments: Record<Method, number>; source: 'pos' | 'loggro'; lines?: {name: string; qty: number; total: number; productId?: string | null}[]};
 export type Bucket = {key: string; label: string; start: string; total: number; count: number; average: number; change: number | null};
 
@@ -28,6 +28,7 @@ function methodOf(label: string): Method {
   if (t.includes('efectivo')) return 'cash';
   if (t.includes('tarjeta') || t.includes('datafono') || t.includes('datáfono')) return 'card';
   if (t.includes('transfer') || t.includes('nequi') || t.includes('daviplata')) return 'transfer';
+  if (t.includes('rappi')) return 'rappi';
   return 'other';
 }
 
@@ -35,20 +36,20 @@ export function salesRecords(state: State): SaleRecord[] {
   const out: SaleRecord[] = [];
   for (const s of state.sales) {
     if (s.voided) continue;
-    const paid = s.payments.cash + s.payments.card + s.payments.transfer;
+    const rappi = s.payments.rappi ?? 0, paid = s.payments.cash + s.payments.card + s.payments.transfer + rappi;
     // El efectivo recibido puede incluir el cambio: se reparte el total según lo pagado.
     const k = paid > 0 ? s.total / paid : 0;
     out.push({
       date: s.date,
       total: s.total,
-      payments: {cash: s.payments.cash * k, card: s.payments.card * k, transfer: s.payments.transfer * k, other: paid > 0 ? 0 : s.total},
+      payments: {cash: s.payments.cash * k, card: s.payments.card * k, transfer: s.payments.transfer * k, rappi: rappi * k, other: paid > 0 ? 0 : s.total},
       source: 'pos',
       lines: s.lines.map(l => ({name: l.name, qty: l.qty, total: l.price * l.qty, productId: l.productId})),
     });
   }
   for (const d of state.loggro?.documents ?? []) {
     if (d.status === 'Anulada') continue;
-    const payments: Record<Method, number> = {cash: 0, card: 0, transfer: 0, other: 0};
+    const payments: Record<Method, number> = {cash: 0, card: 0, transfer: 0, rappi: 0, other: 0};
     for (const p of d.payments) payments[methodOf(p.method)] += p.amount;
     out.push({date: d.date, total: d.total, payments, source: 'loggro', lines: d.lines?.map(l => ({name: l.name, qty: l.qty, total: l.total, productId: l.productId}))});
   }
@@ -176,8 +177,8 @@ export function byWeekday(records: SaleRecord[]) {
 }
 
 export function byMethod(records: SaleRecord[]) {
-  const t: Record<Method, number> = {cash: 0, card: 0, transfer: 0, other: 0};
-  for (const r of records) for (const m of Object.keys(t) as Method[]) t[m] += r.payments[m];
+  const t: Record<Method, number> = {cash: 0, card: 0, transfer: 0, rappi: 0, other: 0};
+  for (const r of records) for (const m of Object.keys(t) as Method[]) t[m] += r.payments[m] ?? 0;
   return t;
 }
 

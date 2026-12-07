@@ -2,7 +2,7 @@
 import {useMemo, useState, type FormEvent} from 'react';
 import {ReceiptText} from 'lucide-react';
 import {expectedCash, openShift, type Command, type State} from '../lib/pos';
-import {categories, outstanding} from '../lib/admin';
+import {categories, INVESTMENT, isInvestment, outstanding} from '../lib/admin';
 import {supplierDirectory} from '../lib/suppliers';
 
 type Act = (c: Command, m: string) => Promise<unknown>;
@@ -23,26 +23,34 @@ export default function ExpensesPanel({data, act, busy, role}: {data: State; act
   }, [data]);
   const [paid, setPaid] = useState<'caja' | 'pendiente'>(shift ? 'caja' : 'pendiente');
   const [formKey, setFormKey] = useState(0);
+  const [kind, setKind] = useState<'operacion' | 'inversion'>('operacion');
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
     const amount = Number(String(f.amount).replace(/\D/g, ''));
     const ok = await act({type: 'expense', date: f.date, vendor: f.vendor, reference: f.reference || '', category: f.category, description: f.description, amount, paid},
       paid === 'caja' ? 'Gasto registrado y pagado con la caja.' : 'Gasto registrado; queda pendiente de pago.');
-    if (ok) setFormKey(k => k + 1);
+    if (ok) { setFormKey(k => k + 1); setKind('operacion'); }
   }
   const month = today.slice(0, 7);
   const monthTotal = list.filter(b => b.date.startsWith(month)).reduce((n, b) => n + b.amount, 0);
+  const monthInvestment = list.filter(b => b.date.startsWith(month) && isInvestment(b)).reduce((n, b) => n + b.amount, 0);
   return <div className="expenses-view">
     <section className="panel expense-form-panel">
       <div className="panel-heading"><div><h2><ReceiptText size={20}/>Registrar factura de gasto</h2><p className="muted">Compras que no son de inventario: domicilios, hielo, aseo, papelería, servicios, reparaciones… Las de productos para vender van en Compras.</p></div></div>
       <form key={formKey} onSubmit={save}><fieldset disabled={busy}>
+        <div className="pay-choice expense-kind" role="radiogroup" aria-label="Tipo de gasto">
+          <label className={kind === 'operacion' ? 'active' : ''}><input type="radio" name="kind" checked={kind === 'operacion'} onChange={() => setKind('operacion')}/><span><b>Gasto de operación</b><small>Lo del día a día: insumos, domicilios, servicios, aseo, reparaciones.</small></span></label>
+          <label className={kind === 'inversion' ? 'active' : ''}><input type="radio" name="kind" checked={kind === 'inversion'} onChange={() => setKind('inversion')}/><span><b>Gasto de inversión</b><small>Equipos, muebles, adecuaciones o mejoras del local que duran más de un año.</small></span></label>
+        </div>
         <div className="form-grid">
           <label className="field"><span>Fecha de la factura</span><input name="date" type="date" required max={today} defaultValue={today}/></label>
           <label className="field"><span>Proveedor o tercero</span><input name="vendor" required maxLength={200} list="expense-vendors" autoComplete="off"/><datalist id="expense-vendors">{suppliers.map(s => <option key={s.id} value={s.name}>{s.document}</option>)}</datalist></label>
           <label className="field"><span>Número de factura (opcional)</span><input name="reference" maxLength={100} autoComplete="off"/></label>
-          <label className="field"><span>Categoría</span><select name="category" required defaultValue="Insumos de operación">{categories.map(c => <option key={c}>{c}</option>)}</select></label>
-          <label className="field wide"><span>Concepto</span><input name="description" required maxLength={200} placeholder="Ej.: bolsa de hielo y vasos desechables"/></label>
+          {kind === 'inversion'
+            ? <label className="field"><span>Categoría</span><input value="Inversión" readOnly aria-readonly="true"/><input type="hidden" name="category" value={INVESTMENT}/></label>
+            : <label className="field"><span>Categoría</span><select name="category" required defaultValue="Insumos de operación">{categories.filter(c => c !== INVESTMENT).map(c => <option key={c}>{c}</option>)}</select></label>}
+          <label className="field wide"><span>Concepto</span><input name="description" required maxLength={200} placeholder={kind === 'inversion' ? 'Ej.: nevera vertical para la vitrina' : 'Ej.: bolsa de hielo y vasos desechables'}/></label>
           <label className="field"><span>Valor total</span><input name="amount" required inputMode="numeric" pattern="[\d\.\s\$]+" placeholder="$ 0"/></label>
         </div>
         <div className="pay-choice" role="radiogroup" aria-label="Cómo se pagó">
@@ -53,9 +61,9 @@ export default function ExpensesPanel({data, act, busy, role}: {data: State; act
       </fieldset></form>
     </section>
     <section className="panel">
-      <div className="panel-heading"><div><h2>Gastos registrados en esta sede</h2><p className="muted">{role === 'administrativo' ? 'Los registrados desde la caja. Todos los gastos están en Administración.' : 'Administración los revisa y los paga si quedaron pendientes.'}</p></div><span className="tag">Este mes {money(monthTotal)}</span></div>
+      <div className="panel-heading"><div><h2>Gastos registrados en esta sede</h2><p className="muted">{role === 'administrativo' ? 'Los registrados desde la caja. Todos los gastos están en Administración.' : 'Administración los revisa y los paga si quedaron pendientes.'}</p></div><span className="tag">Este mes {money(monthTotal)}{monthInvestment > 0 && ` · inversión ${money(monthInvestment)}`}</span></div>
       <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
-        {list.slice(0, 60).map(b => <tr key={b.id}><td>{shortDay(b.date)}</td><td><strong>{b.vendor}</strong><small>{b.reference || 'Sin número'} · {b.category}</small></td><td>{b.description}{b.createdBy && <small>Registró {b.createdBy}</small>}</td><td>{money(b.amount)}</td><td>{b.pending ? <span className="tag">Pendiente {money(b.pending)}</span> : <span className="tag ok">Pagado</span>}</td></tr>)}
+        {list.slice(0, 60).map(b => <tr key={b.id}><td>{shortDay(b.date)}</td><td><strong>{b.vendor}</strong><small>{b.reference || 'Sin número'}{isInvestment(b) ? '' : ` · ${b.category}`}</small>{isInvestment(b) && <span className="tag invest">Inversión</span>}</td><td>{b.description}{b.createdBy && <small>Registró {b.createdBy}</small>}</td><td>{money(b.amount)}</td><td>{b.pending ? <span className="tag">Pendiente {money(b.pending)}</span> : <span className="tag ok">Pagado</span>}</td></tr>)}
       </tbody></table>{!list.length && <p className="empty">Aún no hay gastos registrados desde la caja.</p>}</div>
     </section>
   </div>;

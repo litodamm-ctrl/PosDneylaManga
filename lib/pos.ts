@@ -11,8 +11,11 @@ import type {ShiftReport} from './shift-report';
 
 export type Product={id:string;code:string;name:string;category:string;price:number;stock:number;min:number;active:boolean;source?:string;sourceId?:string;stockKnown?:boolean;cost?:number;sourceUnit?:string|null;image?:string|null;lastInventoryEntry?:string};
 export type Line={productId:string;code:string;name:string;price:number;qty:number};
-export type Payments={cash:number;card:number;transfer:number};
-export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string;offline?:{ref:string;at:string;syncedAt:string}};
+export type Payments={cash:number;card:number;transfer:number;rappi?:number};
+/** Código de un pedido de Rappi: letras, números, # y guiones (3 a 40). */
+export const RAPPI_REF=/^[A-Z0-9#-]{3,40}$/;
+export const normalizeRef=(v:unknown)=>String(v??'').trim().toUpperCase().replace(/\s+/g,'');
+export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string;reference?:string;offline?:{ref:string;at:string;syncedAt:string}};
 export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number;baseLeft?:number;salesCash?:number;correction?:{previousCounted:number;previousDifference:number;date:string;note:string};number?:string;offline?:boolean};
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
@@ -33,7 +36,7 @@ export function initialState():State {
 export function day(date:string){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date));}
 export function openShift(s:State){return s.shifts.find(x=>!x.closed);}
 export function shiftSalesTotals(s:State,shiftId:string){
- return s.sales.filter(sale=>sale.shiftId===shiftId&&!sale.voided).reduce((totals,sale)=>({cash:totals.cash+sale.payments.cash,card:totals.card+sale.payments.card,transfer:totals.transfer+sale.payments.transfer,total:totals.total+sale.total}),{cash:0,card:0,transfer:0,total:0});
+ return s.sales.filter(sale=>sale.shiftId===shiftId&&!sale.voided).reduce((totals,sale)=>({cash:totals.cash+sale.payments.cash,card:totals.card+sale.payments.card,transfer:totals.transfer+sale.payments.transfer,rappi:totals.rappi+(sale.payments.rappi??0),total:totals.total+sale.total}),{cash:0,card:0,transfer:0,rappi:0,total:0});
 }
 export function expectedCash(s:State,shift:Shift){return shift.base+s.sales.filter(x=>x.shiftId===shift.id&&!x.voided).reduce((n,x)=>n+x.payments.cash,0)+s.movements.filter(x=>x.shiftId===shift.id).reduce((n,x)=>n+(x.type==='entrada'?x.amount:-x.amount),0);}
 function assert(ok:unknown,message:string):asserts ok {if(!ok)throw new Error(message);}
@@ -94,10 +97,13 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
    const offlineRef=offline?z.string().trim().min(1).max(30).parse(cmd.offlineId):'';
    if(cmd.orderId){order=s.orders.find(x=>x.id===cmd.orderId);assert(order&&!['Cancelado','Entregado'].includes(order.status),'El pedido ya no está pendiente.');}
    const lines=order?structuredClone(order.lines):makeLines(s,cmd.items);const subtotal=sum(lines);const discount=order?order.discount:int.parse(cmd.discount??0);assert(discount<subtotal,'El descuento debe ser menor al subtotal.');const total=subtotal-discount;
-   const payments=z.object({cash:int,card:int,transfer:int}).parse(cmd.payments);assert(payments.cash+payments.card+payments.transfer===total,'La suma de los pagos debe ser igual al total.');const received=int.parse(cmd.received??payments.cash);assert(received>=payments.cash,'El efectivo recibido es insuficiente.');assert(payments.cash>0||received===0,'No hay pago en efectivo.');
+   const paid=z.object({cash:int,card:int,transfer:int,rappi:int.optional()}).parse(cmd.payments);const payments:Payments={cash:paid.cash,card:paid.card,transfer:paid.transfer,...(paid.rappi?{rappi:paid.rappi}:{})};assert(payments.cash+payments.card+payments.transfer+(payments.rappi??0)===total,'La suma de los pagos debe ser igual al total.');
+   // Rappi: el pedido completo se paga en la app y se registra con su código de referencia.
+   let reference:string|undefined;if(payments.rappi){assert(payments.rappi===total,'Rappi se cobra por el total de la venta, sin combinar con otros medios.');reference=normalizeRef(cmd.reference);assert(RAPPI_REF.test(reference),'Escribe el código de referencia del pedido de Rappi (de 3 a 40 letras o números).');assert(!s.sales.some(x=>!x.voided&&x.reference===reference),`Ya hay una venta registrada con el código de Rappi ${reference}.`);}
+   const received=int.parse(cmd.received??payments.cash);assert(received>=payments.cash,'El efectivo recibido es insuficiente.');assert(payments.cash>0||received===0,'No hay pago en efectivo.');
    for(const line of lines){const p=s.products.find(x=>x.id===line.productId);assert(p&&p.active,`Producto no disponible: ${line.name}`);assert(Number.isSafeInteger(p.stock-line.qty)&&p.stock-line.qty>=-1000000000,'El saldo supera el límite permitido.');if(p.stockKnown===false||p.stock<line.qty)audit('Venta con inventario pendiente',`${p.code} · saldo ${p.stock} → ${p.stock-line.qty}${p.stockKnown===false?' · base sin verificar':''}`);p.stock-=line.qty;}
-   const sale:Sale={id:id(),number:`PR-${String(s.sales.length+1).padStart(5,'0')}`,date:now,shiftId:sh.id,customer:order?.customer||txt.parse(cmd.customer??'')||'Consumidor final',notes:order?.notes||txt.parse(cmd.notes??''),lines,subtotal,discount,total,payments,received,change:received-payments.cash,orderId:order?.id,...(offline?{offline:{ref:offlineRef,at:now,syncedAt:serverNow}}:{})};
-   s.sales.unshift(sale);entityId=sale.id;if(order){order.status='Entregado';order.saleId=sale.id;}audit('Venta registrada',`${sale.number} · ${total}${offline?` · sin conexión ${offlineRef}`:''}`);break;
+   const sale:Sale={id:id(),number:`PR-${String(s.sales.length+1).padStart(5,'0')}`,date:now,shiftId:sh.id,customer:order?.customer||txt.parse(cmd.customer??'')||'Consumidor final',notes:order?.notes||txt.parse(cmd.notes??''),lines,subtotal,discount,total,payments,received,change:received-payments.cash,orderId:order?.id,...(reference?{reference}:{}),...(offline?{offline:{ref:offlineRef,at:now,syncedAt:serverNow}}:{})};
+   s.sales.unshift(sale);entityId=sale.id;if(order){order.status='Entregado';order.saleId=sale.id;}audit('Venta registrada',`${sale.number} · ${total}${reference?` · Rappi ${reference}`:''}${offline?` · sin conexión ${offlineRef}`:''}`);break;
  }
  case 'void':{
    const sh=needShift(),sale=s.sales.find(x=>x.id===cmd.saleId);assert(sale&&!sale.voided,'Venta no disponible para anulación.');assert(sale.shiftId===sh.id,'Solo puedes anular ventas de la caja actualmente abierta.');assert(expectedCash(s,sh)>=sale.payments.cash,'No hay suficiente efectivo para registrar el reintegro.');const reason=required.parse(cmd.reason);sale.voided=now;sale.voidReason=reason;

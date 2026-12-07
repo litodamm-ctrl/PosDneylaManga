@@ -4,7 +4,11 @@ import {costIndex} from './costs';
 import {DAMAGE} from './stock-moves';
 import {costOfSales,inPeriod,salesRecords} from './performance';
 import {inRange,previous,wholeMonths,type Range} from './range';
-export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de operación','Transporte','Publicidad','Mantenimiento','Otros'] as const;
+export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de operación','Transporte','Publicidad','Mantenimiento','Inversión','Otros'] as const;
+/** Gasto de inversión: equipos, muebles, adecuaciones o mejoras que duran más de un año. Se muestra aparte y no resta del resultado del periodo. */
+export const INVESTMENT='Inversión';
+export const isInvestment=(b:{category:string})=>b.category===INVESTMENT;
+export const categoryLabel=(c:string)=>c===INVESTMENT?'Inversión (equipos, muebles, adecuaciones)':c;
 export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string};
 export type Account={id:string;name:string;opening:number;date:string};
 export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
@@ -58,7 +62,7 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
 }
 export function report(s:State,m:string,source:'loggro'|'trial'){
  const a=s.admin||emptyAdmin();const revenue=source==='loggro'?(s.loggro?.documents||[]).filter(x=>x.status==='Pagada'&&day(x.date).startsWith(m)).reduce((n,x)=>n+x.total,0):s.sales.filter(x=>!x.voided&&day(x.date).startsWith(m)).reduce((n,x)=>n+x.total,0);
- const expenses=a.bills.filter(b=>!b.cancelled&&b.date.startsWith(m)).reduce((n,b)=>n+b.amount,0),cost=a.costs[source+'|'+m];
+ const expenses=a.bills.filter(b=>!b.cancelled&&!isInvestment(b)&&b.date.startsWith(m)).reduce((n,b)=>n+b.amount,0),cost=a.costs[source+'|'+m];
  return {revenue,expenses,cost:cost?.amount,estimatedResult:cost?revenue-cost.amount-expenses:null,pending:a.bills.reduce((n,b)=>n+outstanding(a,b),0),payments:a.entries.filter(e=>e.billId&&e.date.startsWith(m)).reduce((n,e)=>n-e.amount,0)};
 }
 
@@ -69,8 +73,9 @@ export function rangeReport(s:State,r:Range,source:SalesSource,today:string){
  const all=salesRecords(s).filter(x=>source==='all'||(source==='loggro'?x.source==='loggro':x.source==='pos'));
  const cur=inPeriod(all,r),prevRange=previous(r),prev=inPeriod(all,prevRange);
  const cos=costOfSales(cur,costOf),prevCos=costOfSales(prev,costOf);
- const billsIn=(rr:Range)=>a.bills.filter(b=>!b.cancelled&&inRange(rr,b.date));
+ const billsIn=(rr:Range,investment=false)=>a.bills.filter(b=>!b.cancelled&&isInvestment(b)===investment&&inRange(rr,b.date));
  const expenses=billsIn(r).reduce((n,b)=>n+b.amount,0),prevExpenses=billsIn(prevRange).reduce((n,b)=>n+b.amount,0);
+ const investments=billsIn(r,true).reduce((n,b)=>n+b.amount,0),prevInvestments=billsIn(prevRange,true).reduce((n,b)=>n+b.amount,0);
  const purchases=(s.purchases||[]).filter(p=>!p.cancelledAt&&inRange(r,p.date));
  // Mermas: productos dañados o vencidos que salieron del inventario, al costo de compra del día.
  const losses=(rr:Range)=>{let value=0,units=0,uncosted=0;for(const m of s.stockMoves||[]){if(m.kind!=='salida'||m.reason!==DAMAGE||!inRange(rr,m.date))continue;for(const l of m.lines){const u=costOf(l,day(m.date));units+=-l.qty;if(u)value+=u.unit*-l.qty;else uncosted+=-l.qty;}}return {value,units,uncosted};};
@@ -79,7 +84,7 @@ export function rangeReport(s:State,r:Range,source:SalesSource,today:string){
  const months=wholeMonths(r,today);let verified:number|null=null;
  if(months){let total=0,complete=true;for(const m of months)for(const src of source==='all'?['loggro','trial'] as const:[source]){const sold=all.some(x=>(src==='loggro')===(x.source==='loggro')&&day(x.date).startsWith(m)&&inRange(r,x.date));const c=a.costs[src+'|'+m];if(c)total+=c.amount;else if(sold)complete=false;}verified=complete&&total>0?total:null;}
  return {revenue:cos.revenue,count:cur.length,prevRevenue:prevCos.revenue,prevRange,cost:cos.cost,coverage:cos.coverage,fromPurchases:cos.fromPurchases,fromPortions:cos.fromPortions,fromCatalog:cos.fromCatalog,uncovered:cos.uncovered,uncoveredProducts:cos.uncoveredProducts,
-  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,losses:loss.value,lossUnits:loss.units,lossUncosted:loss.uncosted,prevLosses:prevLoss.value,result:cos.revenue-cos.cost-expenses-loss.value,prevResult:prevCos.revenue-prevCos.cost-prevExpenses-prevLoss.value,
+  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,investments,prevInvestments,losses:loss.value,lossUnits:loss.units,lossUncosted:loss.uncosted,prevLosses:prevLoss.value,result:cos.revenue-cos.cost-expenses-loss.value,prevResult:prevCos.revenue-prevCos.cost-prevExpenses-prevLoss.value,
   verifiedResult:verified===null||!months?null:cos.revenue-verified-expenses-loss.value,verifiedCost:verified,months,
   payments:a.entries.filter(e=>e.billId&&inRange(r,e.date)).reduce((n,e)=>n-e.amount,0),pending:a.bills.reduce((n,b)=>n+outstanding(a,b),0),
   purchasesTotal:purchases.reduce((n,p)=>n+p.total,0),purchasesCount:purchases.length};

@@ -22,6 +22,7 @@ export default function SaleReceipt({sale, info, preview = false}: {sale: Sale; 
       {sale.offline && (sale.offline.syncedAt ? <p><b>Ref. sin conexión:</b> {sale.offline.ref}</p> : <p><b>Venta sin conexión:</b> número provisional</p>)}
       <p><b>Cliente:</b> {customer}</p>
       <p><b>Medio de pago:</b> {paymentMethods(sale, money)}</p>
+      {sale.reference && <p><b>Código Rappi:</b> {sale.reference}</p>}
       <p><b>Forma de pago:</b> Contado</p>
       {info.seller && <p><b>Vendedor:</b> {info.seller}</p>}
     </div>

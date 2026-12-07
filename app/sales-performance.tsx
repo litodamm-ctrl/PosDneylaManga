@@ -15,7 +15,7 @@ const VIEWS: {id: Granularity; name: string; title: string; unit: string}[] = [
   {id: 'week', name: 'Semanal', title: 'Ventas por semana', unit: 'Semana (desde el lunes)'},
   {id: 'month', name: 'Mensual', title: 'Ventas por mes', unit: 'Mes'},
 ];
-const METHODS: [keyof ReturnType<typeof byMethod>, string][] = [['cash', 'Efectivo'], ['card', 'Tarjeta (datáfono)'], ['transfer', 'Transferencia'], ['other', 'Otros']];
+const METHODS: [keyof ReturnType<typeof byMethod>, string][] = [['cash', 'Efectivo'], ['card', 'Tarjeta (datáfono)'], ['transfer', 'Transferencia'], ['rappi', 'Rappi'], ['other', 'Otros']];
 
 function Change({value}: {value: number | null}) {
   if (value === null) return <small className="perf-change">Sin dato anterior</small>;

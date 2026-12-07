@@ -75,9 +75,9 @@ export function receiptDate(iso: string) {
 
 /** «Efectivo», «Transferencia bancaria» o, si se combinaron, cada medio con su valor. */
 export function paymentMethods(sale: Pick<Sale, 'payments'>, money: (n: number) => string) {
-  const parts = ([['cash', 'Efectivo'], ['card', 'Tarjeta'], ['transfer', 'Transferencia bancaria']] as const)
-    .filter(([k]) => sale.payments[k] > 0)
-    .map(([k, label]) => ({label, amount: sale.payments[k]}));
+  const parts = ([['cash', 'Efectivo'], ['card', 'Tarjeta'], ['transfer', 'Transferencia bancaria'], ['rappi', 'Rappi']] as const)
+    .filter(([k]) => (sale.payments[k] ?? 0) > 0)
+    .map(([k, label]) => ({label, amount: sale.payments[k] ?? 0}));
   if (parts.length <= 1) return parts[0]?.label ?? 'Efectivo';
   return parts.map(p => `${p.label} ${money(p.amount)}`).join(' · ');
 }

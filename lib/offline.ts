@@ -50,8 +50,8 @@ export function describe(item: QueueItem, state: State) {
   const c = item.command;
   if (c.type === 'open') return `Apertura de caja · ${String(c.operator ?? '')}`;
   if (c.type === 'close') return 'Cierre de caja';
-  const p = c.payments as {cash: number; card: number; transfer: number} | undefined;
-  const total = p ? p.cash + p.card + p.transfer : 0;
+  const p = c.payments as {cash: number; card: number; transfer: number; rappi?: number} | undefined;
+  const total = p ? p.cash + p.card + p.transfer + (p.rappi ?? 0) : 0;
   const items = Array.isArray(c.items) ? (c.items as {productId: string; qty: number}[]) : [];
   const names = items.map(i => `${i.qty} ${state.products.find(x => x.id === i.productId)?.name ?? 'producto'}`).join(', ');
   return `Venta ${item.ref ?? ''} · $ ${total.toLocaleString('es-CO')}${names ? ` · ${names}` : ''}`;

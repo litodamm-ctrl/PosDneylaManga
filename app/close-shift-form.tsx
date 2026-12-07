@@ -11,7 +11,7 @@ const digits = (v: string) => Number(v.replace(/\D/g, '') || 0);
  * y el POS los suma para compararlos con lo que debe haber en el cajón.
  */
 export default function CloseShiftForm({data, shift, sales, disabled, onSubmit}: {
-  data: State; shift: Shift; sales: {cash: number; card: number; transfer: number; total: number};
+  data: State; shift: Shift; sales: {cash: number; card: number; transfer: number; rappi?: number; total: number};
   disabled: boolean; onSubmit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   const moves = data.movements.filter(m => m.shiftId === shift.id);
@@ -24,7 +24,7 @@ export default function CloseShiftForm({data, shift, sales, disabled, onSubmit}:
   const diff = counted - expected;
   return <form onSubmit={onSubmit} className="close-form">
     <div className="closing-sales" aria-label="Ventas del turno"><h3>Ventas del turno</h3>
-      {([['Datáfono', sales.card], ['Transferencia', sales.transfer], ['Efectivo', sales.cash], ['Venta total', sales.total]] as const).map(([label, v]) => <div className={`tally ${label === 'Venta total' ? 'closing-total' : ''}`} key={label}><span>{label}</span><strong>{money(v)}</strong></div>)}
+      {([['Datáfono', sales.card], ['Transferencia', sales.transfer], ['Rappi', sales.rappi ?? 0], ['Efectivo', sales.cash], ['Venta total', sales.total]] as const).map(([label, v]) => <div className={`tally ${label === 'Venta total' ? 'closing-total' : ''}`} key={label}><span>{label}</span><strong>{money(v)}</strong></div>)}
     </div>
     <div className="cash-breakdown" aria-label="Efectivo que debe haber en el cajón">
       <h3>Efectivo que debe haber en el cajón</h3>

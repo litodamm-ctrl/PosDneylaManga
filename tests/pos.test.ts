@@ -27,11 +27,11 @@ test('Cierre separa medios, excluye anulaciones y otros turnos, base y movimient
  s=run(s,{type:'close',counted:110000}).state;
  s=run(s,{type:'open',operator:'Siguiente',base:50000}).state;
  const shift=openShift(s)!;
- assert.deepEqual(shiftSalesTotals(s,shift.id),{cash:0,card:0,transfer:0,total:0});
+ assert.deepEqual(shiftSalesTotals(s,shift.id),{cash:0,card:0,transfer:0,rappi:0,total:0});
  s=run(s,sale).state;
  s=run(s,sale).state;
  s=run(s,{type:'void',saleId:s.sales[0].id,reason:'Error'}).state;
  s=run(s,{type:'movement',direction:'salida',amount:3000,reason:'Empaques'}).state;
- assert.deepEqual(shiftSalesTotals(s,shift.id),{cash:10000,card:5000,transfer:7000,total:22000});
+ assert.deepEqual(shiftSalesTotals(s,shift.id),{cash:10000,card:5000,transfer:7000,rappi:0,total:22000});
  assert.equal(expectedCash(s,shift),57000);
 });

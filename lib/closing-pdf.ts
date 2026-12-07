@@ -44,8 +44,13 @@ export function closingItems(r: ShiftReport, info: ReceiptInfo, printedAt = new 
   row('Efectivo', money(r.payments.cash));
   row('Tarjeta (datáfono)', money(r.payments.card));
   row('Transferencia', money(r.payments.transfer));
+  row('Rappi', money(r.payments.rappi ?? 0));
   if (r.discount) { row('Subtotal', money(r.subtotal)); row('Descuentos', money(-r.discount)); }
   row('TOTAL VENTAS', money(r.total), true);
+  if (r.rappiOrders?.length) {
+    section('PEDIDOS RAPPI');
+    for (const o of r.rappiOrders) row(`${o.number} · Ref. ${o.reference}`, money(o.total), false, 6, 7.5);
+  }
   section('EFECTIVO EN CAJA');
   row('Base de apertura', money(r.base));
   row('+ Ventas en efectivo', money(r.payments.cash));

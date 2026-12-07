@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bucketKey, byHour, byMethod, byWeekday, kpis, series, type SaleRecord} from '../lib/performance';
 
-const rec = (date: string, total: number, method: 'cash' | 'card' | 'transfer' = 'cash'): SaleRecord => ({
-  date, total, source: 'loggro', payments: {cash: 0, card: 0, transfer: 0, other: 0, [method]: total},
+const rec = (date: string, total: number, method: 'cash' | 'card' | 'transfer' | 'rappi' = 'cash'): SaleRecord => ({
+  date, total, source: 'loggro', payments: {cash: 0, card: 0, transfer: 0, rappi: 0, other: 0, [method]: total},
 });
 
 test('agrupa en hora de Colombia', () => {
@@ -45,5 +45,5 @@ test('tarjetas, horas, días y medios de pago', () => {
   assert.equal(anio.total, 90);
   assert.equal(byHour(r)[9].count, 2);
   assert.equal(byWeekday(r)[3].total, 40); // jueves 3 dic
-  assert.deepEqual(byMethod(r), {cash: 30, card: 40, transfer: 20, other: 0});
+  assert.deepEqual(byMethod(r), {cash: 30, card: 40, transfer: 20, rappi: 0, other: 0});
 });
