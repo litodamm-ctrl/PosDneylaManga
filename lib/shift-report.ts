@@ -13,6 +13,7 @@ export type ShiftReport = {
   firstNumber?: string;
   lastNumber?: string;
   voided: {count: number; total: number};
+  voidedSales?: {number: string; total: number; reason: string; authorizedBy?: string}[]; // detalle para quien revisa el cierre
   subtotal: number;
   discount: number;
   total: number;
@@ -64,6 +65,7 @@ export function shiftReport(state: State, shiftId: string): ShiftReport | null {
     shiftId: sh.id, number: closingNumber(state, sh), operator: sh.operator, opened: sh.opened, closed: sh.closed!, base: sh.base,
     receipts: paid.length, firstNumber: all[0]?.number, lastNumber: all[all.length - 1]?.number,
     voided: {count: voided.length, total: voided.reduce((n, s) => n + s.total, 0)},
+    voidedSales: voided.map(s => ({number: s.number, total: s.total, reason: s.voidReason ?? '', ...(s.voidAuthorizedBy ? {authorizedBy: s.voidAuthorizedBy} : {})})),
     subtotal: sum(s => s.subtotal), discount: sum(s => s.discount), total: sum(s => s.total),
     payments, movements, inflow, outflow, expected, counted,
     baseLeft: sh.baseLeft, salesCash: sh.salesCash,

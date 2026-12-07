@@ -35,7 +35,7 @@ export default function SaleReceipt({sale, info, preview = false}: {sale: Sale; 
     <p className="sr-total">{money(sale.total)}</p>
     {sale.payments.cash > 0 && sale.received > 0 && <div className="sr-sums"><p><span>Efectivo recibido</span><span>{money(sale.received)}</span></p><p><span>Cambio</span><span>{money(sale.change)}</span></p></div>}
     {sale.notes && <p className="sr-note"><b>Nota:</b> {sale.notes}</p>}
-    {sale.voided && <div className="void-stamp">ANULADA<p>{sale.voidReason}</p></div>}
+    {sale.voided && <div className="void-stamp">ANULADA<p>{sale.voidReason}</p>{sale.voidAuthorizedBy && <p>Autorizó: {sale.voidAuthorizedBy}</p>}</div>}
     <div className="sr-foot">{info.footer && <span>{info.footer}</span>}{info.web && <span>{info.web}</span>}</div>
   </div>;
 }

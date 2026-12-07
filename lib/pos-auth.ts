@@ -1,5 +1,5 @@
 import {authClient, check, db} from './supabase';
-import type {Role} from './permissions';
+import {canAuthorizeVoid, type Role} from './permissions';
 import {SEDES, isSede, type Sede, type SedeId} from './sedes';
 
 // Acceso al POS:
@@ -53,6 +53,47 @@ export async function verifyPassword(email: string, password: string): Promise<{
   // No usamos la sesión de Supabase: la cerramos para no dejar tokens vivos.
   await client.auth.signOut({scope: 'local'}).catch(() => undefined);
   return {ok: true, userId: data.user.id};
+}
+
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+
+/** Cuenta un intento con clave. Devuelve true si quedó bloqueado (5 intentos en 15 minutos). */
+export async function registerAttempt(login: string) {
+  const now = Date.now();
+  const prev = check(await db().from('pos_login_attempts').select('count,until_at').eq('login', login).maybeSingle()) as {count: number; until_at: number} | null;
+  const fresh = !prev || Number(prev.until_at) < now;
+  const count = fresh ? 1 : prev.count + 1;
+  check(await db().from('pos_login_attempts').upsert({login, count, until_at: fresh ? now + LOCK_MS : prev.until_at}));
+  return count > MAX_ATTEMPTS;
+}
+
+export type Authorization = {ok: true; usuario: string} | {ok: false; status: number; error: string};
+
+/**
+ * Autorización de la persona a cargo para que el cajero anule una venta: usuario y clave
+ * de un administrativo activo de la sede (o uno general). La clave no se guarda en ningún lado.
+ * Los intentos fallidos se cuentan aparte del ingreso al POS, para no bloquear el acceso del administrativo.
+ */
+export async function authorizeVoid(input: unknown, sede: SedeId): Promise<Authorization> {
+  const a = (input && typeof input === 'object' ? input : {}) as {usuario?: unknown; clave?: unknown};
+  const login = typeof a.usuario === 'string' ? a.usuario.toLowerCase().trim() : '';
+  const password = typeof a.clave === 'string' ? a.clave : '';
+  if (!login || login.length > 254 || !password || password.length > 128) return {ok: false, status: 400, error: 'Escribe el usuario y la clave de la persona a cargo que autoriza.'};
+  const key = `autoriza:${login}`;
+  if (await registerAttempt(key)) return {ok: false, status: 429, error: 'Demasiados intentos de autorización. Espera 15 minutos.'};
+  const wrong: Authorization = {ok: false, status: 403, error: 'Usuario o clave de quien autoriza incorrectos.'};
+  const supervisor = await findUser(login);
+  if (!supervisor?.activo) return wrong;
+  let verified = await verifyPassword(supervisor.email, password);
+  const trimmed = password.trim();
+  if (!verified.ok && verified.status !== 429 && trimmed && trimmed !== password) verified = await verifyPassword(supervisor.email, trimmed);
+  if (!verified.ok) return verified.status === 429 ? {ok: false, status: 429, error: 'Demasiados intentos. Espera unos minutos.'} : wrong;
+  check(await db().from('pos_login_attempts').delete().eq('login', key));
+  // Solo después de validar la clave se dice por qué no sirve ese usuario.
+  if (!canAuthorizeVoid(supervisor, sede)) return {ok: false, status: 403, error: 'Ese usuario no puede autorizar anulaciones en esta sede. Debe autorizar un administrativo.'};
+  if (supervisor.debe_cambiar) return {ok: false, status: 403, error: 'Quien autoriza debe cambiar primero su clave temporal en el POS.'};
+  return {ok: true, usuario: supervisor.usuario};
 }
 
 export function sessionToken(req: Request) {

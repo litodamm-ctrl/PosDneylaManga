@@ -15,7 +15,7 @@ export type Payments={cash:number;card:number;transfer:number;rappi?:number};
 /** Código de un pedido de Rappi: letras, números, # y guiones (3 a 40). */
 export const RAPPI_REF=/^[A-Z0-9#-]{3,40}$/;
 export const normalizeRef=(v:unknown)=>String(v??'').trim().toUpperCase().replace(/\s+/g,'');
-export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;orderId?:string;reference?:string;offline?:{ref:string;at:string;syncedAt:string}};
+export type Sale={id:string;number:string;date:string;shiftId:string;customer:string;notes:string;lines:Line[];subtotal:number;discount:number;total:number;payments:Payments;received:number;change:number;voided?:string;voidReason?:string;voidedBy?:string;voidAuthorizedBy?:string;orderId?:string;reference?:string;offline?:{ref:string;at:string;syncedAt:string}};
 export type Shift={id:string;operator:string;opened:string;base:number;closed?:string;counted?:number;expected?:number;difference?:number;baseLeft?:number;salesCash?:number;correction?:{previousCounted:number;previousDifference:number;date:string;note:string};number?:string;offline?:boolean};
 export type Movement={id:string;shiftId:string;date:string;amount:number;reason:string;type:'entrada'|'salida'};
 export type Order={id:string;number:string;date:string;due:string;customer:string;phone:string;notes:string;lines:Line[];discount:number;total:number;status:'Pendiente'|'Preparando'|'Listo'|'Entregado'|'Cancelado';saleId?:string};
@@ -106,10 +106,13 @@ export function applyCommand(original:State,cmd:Command,requestId:string,now=new
    s.sales.unshift(sale);entityId=sale.id;if(order){order.status='Entregado';order.saleId=sale.id;}audit('Venta registrada',`${sale.number} · ${total}${reference?` · Rappi ${reference}`:''}${offline?` · sin conexión ${offlineRef}`:''}`);break;
  }
  case 'void':{
-   const sh=needShift(),sale=s.sales.find(x=>x.id===cmd.saleId);assert(sale&&!sale.voided,'Venta no disponible para anulación.');assert(sale.shiftId===sh.id,'Solo puedes anular ventas de la caja actualmente abierta.');assert(expectedCash(s,sh)>=sale.payments.cash,'No hay suficiente efectivo para registrar el reintegro.');const reason=required.parse(cmd.reason);sale.voided=now;sale.voidReason=reason;
+   const sh=needShift(),sale=s.sales.find(x=>x.id===cmd.saleId);assert(sale&&!sale.voided,'Venta no disponible para anulación.');assert(sale.shiftId===sh.id,'Solo puedes anular ventas de la caja actualmente abierta.');assert(expectedCash(s,sh)>=sale.payments.cash,'No hay suficiente efectivo para registrar el reintegro.');const reason=required.parse(cmd.reason);
+   // La autoriza la persona a cargo: el servidor valida su usuario y clave antes de llegar aquí.
+   const authorizedBy=typeof cmd.authorizedBy==='string'?cmd.authorizedBy.trim():'';assert(authorizedBy&&authorizedBy.length<=80,'La anulación necesita la autorización de la persona a cargo.');
+   sale.voided=now;sale.voidReason=reason;sale.voidAuthorizedBy=authorizedBy;if(typeof cmd.actor==='string')sale.voidedBy=cmd.actor;
    for(const l of sale.lines){const p=s.products.find(x=>x.id===l.productId);assert(p,'Producto no encontrado.');p.stock+=l.qty;}
    if(sale.orderId){const order=s.orders.find(x=>x.id===sale.orderId);if(order){order.status='Cancelado';}}
-   entityId=sale.id;audit('Venta anulada',`${sale.number} · reintegro registrado ${sale.total} · ${reason}`);break;
+   entityId=sale.id;audit('Venta anulada',`${sale.number} · reintegro registrado ${sale.total} · ${reason} · autorizó ${authorizedBy}`);break;
  }
  case 'order':{
    const lines=makeLines(s,cmd.items),discount=int.parse(cmd.discount??0),subtotal=sum(lines);assert(discount<subtotal,'Descuento inválido.');const due=required.parse(cmd.due);assert(Number.isFinite(Date.parse(due))&&Date.parse(due)>=Date.parse(now),'Selecciona una entrega futura.');

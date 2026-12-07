@@ -190,3 +190,13 @@
 .field input[aria-invalid=true]{border-color:#e2a29b}
 .expense-kind{margin:0 0 6px}
 .tag.invest{margin-top:5px;background:#eef3fb;border-color:#d6e2f3;color:#4f6f99!important}
+
+/* Anulaciones: autorización de la persona a cargo y revisión de facturas */
+.auth-box{background:#fcf8f5;border:1px solid #efe7df;border-radius:10px;padding:12px 14px 2px;margin:6px 0 4px}
+.auth-box>b{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#795263}
+.modal .auth-box p.muted{margin:6px 0 0;font-size:11px;line-height:1.6}
+.auth-box .field{margin:12px 0}
+.void-stamp p{font-size:11px;font-weight:normal;margin:4px 0 0}
+.void-info{text-align:center;margin:6px 0 0}
+.sales-summary{margin:-8px 0 14px}
+.sales-summary b{color:var(--ink);font-weight:600}

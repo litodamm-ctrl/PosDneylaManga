@@ -1,23 +1,10 @@
-import {anyUser, cookie, createSession, findUser, hash, sameOrigin, session, sessionToken, verifyPassword} from '../../../lib/pos-auth';
+import {anyUser, cookie, createSession, findUser, hash, registerAttempt, sameOrigin, session, sessionToken, verifyPassword} from '../../../lib/pos-auth';
 import {check, db, DatabaseNotConfiguredError} from '../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   Response.json(data, {status, headers: {'Cache-Control': 'no-store', ...extra}});
-
-const MAX_ATTEMPTS = 5;
-const LOCK_MS = 15 * 60 * 1000;
-
-/** Cuenta un intento de ingreso. Devuelve true si el usuario quedó bloqueado. */
-async function registerAttempt(login: string) {
-  const now = Date.now();
-  const prev = check(await db().from('pos_login_attempts').select('count,until_at').eq('login', login).maybeSingle()) as {count: number; until_at: number} | null;
-  const fresh = !prev || Number(prev.until_at) < now;
-  const count = fresh ? 1 : prev.count + 1;
-  check(await db().from('pos_login_attempts').upsert({login, count, until_at: fresh ? now + LOCK_MS : prev.until_at}));
-  return count > MAX_ATTEMPTS;
-}
 
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return json({error: 'Origen no autorizado.'}, 403);

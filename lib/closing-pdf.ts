@@ -47,6 +47,13 @@ export function closingItems(r: ShiftReport, info: ReceiptInfo, printedAt = new 
   row('Rappi', money(r.payments.rappi ?? 0));
   if (r.discount) { row('Subtotal', money(r.subtotal)); row('Descuentos', money(-r.discount)); }
   row('TOTAL VENTAS', money(r.total), true);
+  if (r.voidedSales?.length) {
+    section('VENTAS ANULADAS');
+    for (const v of r.voidedSales) {
+      row(`${v.number}${v.authorizedBy ? ` · Autorizó ${v.authorizedBy}` : ''}`, money(v.total), false, 6, 7.5);
+      text(`Motivo: ${v.reason}`, 7.5);
+    }
+  }
   if (r.rappiOrders?.length) {
     section('PEDIDOS RAPPI');
     for (const o of r.rappiOrders) row(`${o.number} · Ref. ${o.reference}`, money(o.total), false, 6, 7.5);

@@ -40,6 +40,11 @@ export default function ShiftReceipt({report: r, info}: {report: ShiftReport; in
       <Row label="TOTAL VENTAS" value={money(r.total)} strong/>
     </div>
 
+    {!!r.voidedSales?.length && <>
+      <p className="sh-section">VENTAS ANULADAS</p>
+      <div className="sr-sums">{r.voidedSales.map(v => <div key={v.number}><p className="sh-move"><span>{v.number}{v.authorizedBy ? ` · Autorizó ${v.authorizedBy}` : ''}</span><span>{money(v.total)}</span></p><p className="sh-move"><span>Motivo: {v.reason}</span></p></div>)}</div>
+    </>}
+
     {!!r.rappiOrders?.length && <>
       <p className="sh-section">PEDIDOS RAPPI</p>
       <div className="sr-sums">{r.rappiOrders.map(o => <p className="sh-move" key={o.number}><span>{o.number} · Ref. {o.reference}</span><span>{money(o.total)}</span></p>)}</div>
