@@ -86,3 +86,15 @@ test('an investment needs the shareholder and cannot come out of the cash drawer
   const ok = exp({investor: 'David'}).state;
   assert.equal(ok.movements.length, 0); // no tocó la caja
 });
+
+test('two shareholders can pay parts of the same investment invoice, but not twice the same one', () => {
+  let s: State = initialState();
+  const bill = (extra: Record<string, unknown>) => { s = applyCommand(s, {type: 'admin-bill', date: '2026-12-07', due: '2026-12-07', category: 'Inversión', vendor: 'tercero', reference: '1', description: 'Inversion socio', amount: 4125000, paidBy: 'accionista', ...extra}, crypto.randomUUID(), T).state; };
+  bill({investor: 'Angel Arrieta'});
+  bill({investor: 'david marrugo', amount: 4030000});
+  assert.equal(s.admin!.bills[0].investor, 'David Marrugo');
+  assert.equal(s.admin!.bills.filter(b => b.reference === '1').length, 2);
+  assert.throws(() => bill({investor: 'DAVID MARRUGO'}), /Ya registraste la factura 1 de tercero como inversión de David Marrugo/);
+  // Un gasto de operación con la misma factura sigue bloqueado.
+  assert.throws(() => bill({category: 'Mantenimiento', paidBy: undefined}), /Ya existe un gasto con este tercero y número de factura/);
+});

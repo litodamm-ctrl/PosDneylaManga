@@ -10,7 +10,7 @@ export const INVESTMENT='Inversión';
 export const isInvestment=(b:{category:string})=>b.category===INVESTMENT;
 export const categoryLabel=(c:string)=>c===INVESTMENT?'Inversión (equipos, muebles, adecuaciones)':c;
 /** Accionista que puso el dinero de una inversión (obligatorio en las inversiones). */
-const investorOf=(c:Command)=>{const n=String(c.investor??'').trim().replace(/\s+/g,' ');check(n.length>=2&&n.length<=120,'Escribe el nombre del accionista que puso el dinero.');return n;};
+const investorOf=(c:Command)=>{const n=String(c.investor??'').trim().replace(/\s+/g,' ');check(n.length>=2&&n.length<=120,'Escribe el nombre del accionista que puso el dinero.');return n.toLocaleLowerCase('es').replace(/(^|[\s'-])(\p{L})/gu,(_,sp:string,ch:string)=>sp+ch.toLocaleUpperCase('es'));};
 /** Nombres de accionistas ya usados, para sugerirlos al registrar. */
 export const knownInvestors=(bills:{investor?:string}[])=>[...new Set(bills.map(b=>b.investor?.trim()).filter((x):x is string=>!!x))].sort((x,y)=>x.localeCompare(y,'es'));
 /** Inversiones del periodo agrupadas por accionista. */
@@ -33,6 +33,8 @@ export function outstanding(a:Admin,b:Bill){return b.cancelled||b.paidOutside||b
 export function adminCommand(s:State,c:Command,now:string):string|undefined{
  const a=s.admin??=emptyAdmin(),id=()=>crypto.randomUUID();let entityId:string|undefined;
  const dated=()=>{const d=date.parse(c.date);check(d<=day(now),'No puedes registrar un movimiento futuro.');return d;};
+ // Misma factura (tercero + número) solo una vez. En inversiones, la misma factura puede repetirse si la pagó otro accionista.
+ const noDuplicate=(v:{vendor:string;reference:string},inv:string|undefined,label:string)=>{if(!v.reference)return;const same=a.bills.find(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()&&(!inv||!isInvestment(b)||(b.investor??'').toLowerCase()===inv.toLowerCase()));check(!same,same&&inv&&isInvestment(same)?`Ya registraste la factura ${v.reference} de ${v.vendor} como inversión de ${same.investor}.`:`Ya existe un gasto con este ${label} y número de factura (${v.reference}).`);};
  const bill=(b:Omit<Bill,'id'>)=>{check(b.due>=b.date,'El vencimiento debe ser posterior o igual a la fecha del gasto.');const v={...b,id:id()};a.bills.unshift(v);return v.id;};
  const entry=(accountId:string,value:number,d:string,kind:string,reference:string,billId?:string)=>{
   if(accountId==='pos'){const sh=openShift(s);check(sh,'Abre la caja para usar el efectivo del POS.');check(d===day(now),'Los movimientos de caja deben registrarse hoy.');check(value>=0||expectedCash(s,sh)>=-value,'Efectivo insuficiente en caja.');s.movements.unshift({id:id(),shiftId:sh.id,date:now,amount:Math.abs(value),reason:reference,type:value<0?'salida':'entrada'});}
@@ -40,16 +42,15 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
   const e:Entry={id:id(),date:d,accountId,amount:value,kind,reference,billId};a.entries.unshift(e);return e;
  };
  switch(c.type){
- case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paidBy:z.enum(['pendiente','accionista']).optional()}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');
-  const inv=isInvestment(v)?investorOf(c):undefined;check(v.paidBy!=='accionista'||inv,'Solo una inversión puede quedar pagada por el accionista.');
+ case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paidBy:z.enum(['pendiente','accionista']).optional()}).parse(c);dated();
+  const inv=isInvestment(v)?investorOf(c):undefined;noDuplicate(v,inv,'tercero');check(v.paidBy!=='accionista'||inv,'Solo una inversión puede quedar pagada por el accionista.');
   const {paidBy,...rest}=v;entityId=bill({...rest,...(inv?{investor:inv}:{}),...(inv&&paidBy==='accionista'?{paidByInvestor:true}:{})});break;}
  case 'expense':{
   // Factura de gasto registrada desde el POS por la caja de la sede; puede pagarse con el efectivo de la caja.
   const v=z.object({date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paid:z.enum(['caja','pendiente','accionista'])}).parse(c);dated();
   // Inversión: se registra el accionista que puso el dinero; la paga él directamente o queda pendiente.
-  const inv=isInvestment(v)?investorOf(c):undefined;
+  const inv=isInvestment(v)?investorOf(c):undefined;noDuplicate(v,inv,'proveedor');
   check(inv?v.paid!=='caja':v.paid!=='accionista',inv?'Una inversión la paga el accionista o queda por pagar; no sale del efectivo de la caja.':'Solo una inversión puede quedar pagada por el accionista.');
-  check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este proveedor y número de factura.');
   const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||''),...(inv?{investor:inv}:{}),...(v.paid==='accionista'?{paidByInvestor:true}:{})});
   if(v.paid==='caja')entry('pos',-v.amount,v.date,'Pago',`Gasto ${v.vendor}${v.reference?` · ${v.reference}`:''}`,billId);
   entityId=billId;break;}
