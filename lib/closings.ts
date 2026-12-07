@@ -43,7 +43,26 @@ export async function getClosing(sede: SedeId, shiftId: string) {
   return row ? fromRow(row) : null;
 }
 
-/** Anota que la tirilla del cierre se mandó a imprimir (fecha y usuario). */
+/** Último cierre de la sede. */
+export async function latestClosing(sede: SedeId) {
+  const rows = check(await db().from('pos_cierres').select('shift_id,number,closed_at,report,prints').eq('sede', sede).order('closed_at', {ascending: false}).limit(1)) as Row[];
+  return rows[0] ? fromRow(rows[0]) : null;
+}
+
+/** El cuadre de caja se imprime siempre: si el último cierre no tiene tirilla impresa, no se abre otra caja. */
+export async function unprintedClosing(sede: SedeId, state: State | null) {
+  if (state) await ensureClosings(sede, state);
+  const last = await latestClosing(sede);
+  return last && !last.prints.length ? last : null;
+}
+
+const titleCase = (v: string) => v.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, sp: string, ch: string) => sp + ch.toUpperCase());
+const shortDay = (iso: string) => new Intl.DateTimeFormat('es-CO', {timeZone: 'America/Bogota', day: 'numeric', month: 'short'}).format(new Date(iso)).replace('.', '');
+
+export const unprintedMessage = (c: Pick<ClosingRecord, 'number' | 'closedAt' | 'report'>) =>
+  `Antes de abrir la caja, imprime la tirilla del cierre ${c.number} de ${titleCase(c.report.operator)} (${shortDay(c.closedAt)}).`;
+
+/** Anota que la tirilla del cierre se imprimió (fecha y usuario). */
 export async function recordPrint(sede: SedeId, shiftId: string, by: string, at = new Date().toISOString()) {
   const current = await getClosing(sede, shiftId);
   if (!current) return null;

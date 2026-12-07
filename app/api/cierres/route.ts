@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {resolveSede, sameOrigin, session} from '../../../lib/pos-auth';
-import {ensureClosings, getClosing, listClosings, recordPrint} from '../../../lib/closings';
+import {ensureClosings, getClosing, latestClosing, listClosings, recordPrint, unprintedClosing} from '../../../lib/closings';
 import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
 import type {State} from '../../../lib/pos';
 import type {SedeId} from '../../../lib/sedes';
@@ -36,6 +36,8 @@ export async function GET(req: Request) {
     const sede = resolveSede(user, params.get('sede'));
     if (!sede) return json({error: 'Tu usuario no tiene una sede asignada.'}, 403);
     const state = await readState(sede);
+    // Antes de abrir la caja: ¿falta imprimir la tirilla del último cierre?
+    if (params.get('pending')) return json({pending: await unprintedClosing(sede, state)});
     if (state) await ensureClosings(sede, state);
     if (user.rol !== 'administrativo') {
       return json({closings: await listClosings(sede, {from: new Date(Date.now() - CASHIER_WINDOW).toISOString(), limit: 4})});
@@ -50,7 +52,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** Registra que la tirilla del cierre se mandó a imprimir. */
+/** Registra que la tirilla del cierre se imprimió (la cajera confirma que salió). */
 export async function POST(req: Request) {
   try {
     if (!sameOrigin(req, true)) return json({error: 'Origen no autorizado.'}, 403);
@@ -61,7 +63,9 @@ export async function POST(req: Request) {
     if (!sede || (body.sede && body.sede !== sede)) return json({error: 'No tienes acceso a esa sede.'}, 403);
     const closing = await getClosing(sede, body.shiftId);
     if (!closing) return json({error: 'Cierre no encontrado.'}, 404);
-    if (user.rol !== 'administrativo' && Date.now() - Date.parse(closing.closedAt) > CASHIER_WINDOW) return json({error: 'Este cierre ya no está disponible para la caja.'}, 403);
+    // La caja puede imprimir los cierres del último día y, siempre, el último cierre de la sede
+    // (sin esa tirilla no puede abrir).
+    if (user.rol !== 'administrativo' && Date.now() - Date.parse(closing.closedAt) > CASHIER_WINDOW && (await latestClosing(sede))?.shiftId !== closing.shiftId) return json({error: 'Este cierre ya no está disponible para la caja.'}, 403);
     // Impresión hecha sin conexión: se anota con su hora real (entre el cierre y ahora).
     const now = Date.now(), at = body.at ? Math.min(Math.max(Date.parse(body.at), Date.parse(closing.closedAt)), now) : now;
     return json({prints: await recordPrint(sede, body.shiftId, user.usuario, new Date(at).toISOString())});

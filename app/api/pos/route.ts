@@ -5,7 +5,7 @@ import {canCommand, visibleState} from '../../../lib/permissions';
 import {applyCommand, type Command, type State} from '../../../lib/pos';
 import {mergeSnapshot, validateSnapshot} from '../../../lib/loggro';
 import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
-import {saveClosing} from '../../../lib/closings';
+import {saveClosing, unprintedClosing, unprintedMessage} from '../../../lib/closings';
 import {shiftReport} from '../../../lib/shift-report';
 import type {SedeId} from '../../../lib/sedes';
 
@@ -97,6 +97,12 @@ export async function POST(req: Request) {
     const offline = command.offlineAt !== undefined;
     if (!offline && row.revision !== body.revision) return json({error: 'La caja cambió en otra pestaña. Actualizamos los datos; revisa y vuelve a intentar.', state: visibleState(state, user.rol), revision: row.revision}, 409);
 
+    // El cuadre de caja se imprime siempre: sin la tirilla del cierre anterior no se abre otra caja.
+    // (Una apertura hecha sin conexión ya ocurrió y no se bloquea.)
+    if (command.type === 'open' && !offline && !state.shifts.some(sh => !sh.closed)) {
+      const unprinted = await unprintedClosing(sede, state);
+      if (unprinted) return json({error: unprintedMessage(unprinted), pendingClosing: unprinted}, 428);
+    }
     const result = applyCommand(state, {...command, actor: user.usuario}, body.requestId);
     if (!(await saveState(sede, result.state, row.revision))) return json({error: 'Otro movimiento se guardó primero. Actualiza antes de reintentar.'}, 409);
     if (command.type === 'close' && result.entityId) {

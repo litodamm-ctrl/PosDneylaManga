@@ -200,3 +200,13 @@
 .void-info{text-align:center;margin:6px 0 0}
 .sales-summary{margin:-8px 0 14px}
 .sales-summary b{color:var(--ink);font-weight:600}
+
+/* Cuadre de caja: la tirilla se imprime siempre (confirmación de la cajera) */
+.modal .print-required{display:flex;align-items:flex-start;gap:9px;background:#fff5e5;border:1px solid #f2e5ca;border-radius:9px;padding:11px 13px;color:#8f6f3e;font-size:12px;line-height:1.6;margin-bottom:16px}
+.modal .print-required svg{flex:none;margin-top:3px}
+.print-confirm{border:1px solid #e3d2da;background:#fcf6f8;border-radius:11px;padding:15px;margin:6px 0 4px}
+.modal .print-confirm p{display:flex;flex-direction:column;gap:3px;margin:0 0 12px;font-size:12px;color:#7c5f6c}
+.modal .print-confirm p b{font-size:14px;color:#6e3f52;font-weight:600}
+.print-confirm-actions{display:flex;gap:8px;flex-wrap:wrap}
+.print-confirm-actions button{flex:1;min-height:43px;white-space:nowrap}
+.closing-done{display:flex;align-items:center;justify-content:center;gap:8px}
