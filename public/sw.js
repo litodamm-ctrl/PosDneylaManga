@@ -2,12 +2,15 @@
 // Los datos y las ventas sin conexión los maneja la aplicación (localStorage); aquí
 // solo se guardan la página y sus archivos. /api nunca pasa por la caché.
 const SHELL = 'dneyla-pos-shell-v1';
+// Lo mínimo para abrir sin internet y para la app instalada (manifiesto e íconos).
+const PRECACHE = ['/', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 const STATIC = 'dneyla-pos-static-v1';
 const MAX_STATIC = 300;
 
 self.addEventListener('install', event => {
   self.skipWaiting();
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(['/', '/favicon.svg'])).catch(() => {}));
+  // Uno por uno: si un archivo falla, los demás quedan guardados igual.
+  event.waitUntil(caches.open(SHELL).then(cache => Promise.allSettled(PRECACHE.map(url => cache.add(url)))).catch(() => {}));
 });
 
 self.addEventListener('activate', event => {

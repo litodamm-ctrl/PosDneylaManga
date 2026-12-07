@@ -210,3 +210,9 @@
 .print-confirm-actions{display:flex;gap:8px;flex-wrap:wrap}
 .print-confirm-actions button{flex:1;min-height:43px;white-space:nowrap}
 .closing-done{display:flex;align-items:center;justify-content:center;gap:8px}
+
+/* App instalable: botón «Instalar app» (solo aparece cuando Chrome lo permite) */
+.install-app{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--dark);background:var(--pink);border:1px solid #ecd3dc;border-radius:8px;padding:6px 10px;white-space:nowrap}
+.install-app:hover{background:#f1dde3}
+.install-login{margin-top:10px}
+@media(max-width:600px){.install-app{font-size:10px;padding:5px 8px;gap:4px}}
