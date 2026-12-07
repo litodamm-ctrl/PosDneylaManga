@@ -2,7 +2,7 @@
 import {useMemo, useState, type FormEvent} from 'react';
 import {ReceiptText} from 'lucide-react';
 import {expectedCash, openShift, type Command, type State} from '../lib/pos';
-import {categories, INVESTMENT, isInvestment, outstanding} from '../lib/admin';
+import {categories, INVESTMENT, isInvestment, knownInvestors, outstanding} from '../lib/admin';
 import {supplierDirectory} from '../lib/suppliers';
 
 type Act = (c: Command, m: string) => Promise<unknown>;
@@ -21,15 +21,18 @@ export default function ExpensesPanel({data, act, busy, role}: {data: State; act
     const a = data.admin;
     return a ? a.bills.filter(b => b.origin === 'pos' && !b.cancelled).map(b => ({...b, pending: outstanding(a, b)})) : [];
   }, [data]);
-  const [paid, setPaid] = useState<'caja' | 'pendiente'>(shift ? 'caja' : 'pendiente');
+  const [paid, setPaid] = useState<'caja' | 'pendiente' | 'accionista'>(shift ? 'caja' : 'pendiente');
   const [formKey, setFormKey] = useState(0);
-  const [kind, setKind] = useState<'operacion' | 'inversion'>('operacion');
+  const [kind, setKindState] = useState<'operacion' | 'inversion'>('operacion');
+  // Una inversión la paga el accionista (o queda pendiente); un gasto de operación, la caja o administración.
+  const setKind = (k: 'operacion' | 'inversion') => { setKindState(k); setPaid(k === 'inversion' ? 'accionista' : shift ? 'caja' : 'pendiente'); };
+  const investors = useMemo(() => knownInvestors(list), [list]);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
     const amount = Number(String(f.amount).replace(/\D/g, ''));
-    const ok = await act({type: 'expense', date: f.date, vendor: f.vendor, reference: f.reference || '', category: f.category, description: f.description, amount, paid},
-      paid === 'caja' ? 'Gasto registrado y pagado con la caja.' : 'Gasto registrado; queda pendiente de pago.');
+    const ok = await act({type: 'expense', date: f.date, vendor: f.vendor, reference: f.reference || '', category: f.category, description: f.description, amount, paid, ...(kind === 'inversion' ? {investor: f.investor} : {})},
+      paid === 'caja' ? 'Gasto registrado y pagado con la caja.' : paid === 'accionista' ? `Inversión registrada, pagada por ${String(f.investor).trim()}.` : 'Gasto registrado; queda pendiente de pago.');
     if (ok) { setFormKey(k => k + 1); setKind('operacion'); }
   }
   const month = today.slice(0, 7);
@@ -50,12 +53,15 @@ export default function ExpensesPanel({data, act, busy, role}: {data: State; act
           {kind === 'inversion'
             ? <label className="field"><span>Categoría</span><input value="Inversión" readOnly aria-readonly="true"/><input type="hidden" name="category" value={INVESTMENT}/></label>
             : <label className="field"><span>Categoría</span><select name="category" required defaultValue="Insumos de operación">{categories.filter(c => c !== INVESTMENT).map(c => <option key={c}>{c}</option>)}</select></label>}
+          {kind === 'inversion' && <label className="field"><span>Accionista que puso el dinero</span><input name="investor" required minLength={2} maxLength={120} list="expense-investors" autoComplete="off" placeholder="Nombre del accionista"/><datalist id="expense-investors">{investors.map(n => <option key={n} value={n}/>)}</datalist></label>}
           <label className="field wide"><span>Concepto</span><input name="description" required maxLength={200} placeholder={kind === 'inversion' ? 'Ej.: nevera vertical para la vitrina' : 'Ej.: bolsa de hielo y vasos desechables'}/></label>
           <label className="field"><span>Valor total</span><input name="amount" required inputMode="numeric" pattern="[\d\.\s\$]+" placeholder="$ 0"/></label>
         </div>
         <div className="pay-choice" role="radiogroup" aria-label="Cómo se pagó">
-          <label className={paid === 'caja' ? 'active' : ''}><input type="radio" name="paid" checked={paid === 'caja'} disabled={!shift} onChange={() => setPaid('caja')}/><span><b>Se pagó con el efectivo de la caja</b><small>{shift ? `Sale de la caja abierta · disponible ${money(cash)}` : 'Abre la caja para pagar con su efectivo.'}</small></span></label>
-          <label className={paid === 'pendiente' ? 'active' : ''}><input type="radio" name="paid" checked={paid === 'pendiente'} onChange={() => setPaid('pendiente')}/><span><b>Queda por pagar</b><small>Administración la paga después (transferencia u otra cuenta).</small></span></label>
+          {kind === 'inversion'
+            ? <label className={paid === 'accionista' ? 'active' : ''}><input type="radio" name="paid" checked={paid === 'accionista'} onChange={() => setPaid('accionista')}/><span><b>Lo pagó el accionista con su dinero</b><small>No sale de la caja ni queda pendiente para administración.</small></span></label>
+            : <label className={paid === 'caja' ? 'active' : ''}><input type="radio" name="paid" checked={paid === 'caja'} disabled={!shift} onChange={() => setPaid('caja')}/><span><b>Se pagó con el efectivo de la caja</b><small>{shift ? `Sale de la caja abierta · disponible ${money(cash)}` : 'Abre la caja para pagar con su efectivo.'}</small></span></label>}
+          <label className={paid === 'pendiente' ? 'active' : ''}><input type="radio" name="paid" checked={paid === 'pendiente'} onChange={() => setPaid('pendiente')}/><span><b>Queda por pagar</b><small>{kind === 'inversion' ? 'Administración la paga después con el dinero del accionista.' : 'Administración la paga después (transferencia u otra cuenta).'}</small></span></label>
         </div>
         <button className="primary" disabled={busy}>{busy ? 'Guardando…' : 'Registrar gasto'}</button>
       </fieldset></form>
@@ -63,7 +69,7 @@ export default function ExpensesPanel({data, act, busy, role}: {data: State; act
     <section className="panel">
       <div className="panel-heading"><div><h2>Gastos registrados en esta sede</h2><p className="muted">{role === 'administrativo' ? 'Los registrados desde la caja. Todos los gastos están en Administración.' : 'Administración los revisa y los paga si quedaron pendientes.'}</p></div><span className="tag">Este mes {money(monthTotal)}{monthInvestment > 0 && ` · inversión ${money(monthInvestment)}`}</span></div>
       <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
-        {list.slice(0, 60).map(b => <tr key={b.id}><td>{shortDay(b.date)}</td><td><strong>{b.vendor}</strong><small>{b.reference || 'Sin número'}{isInvestment(b) ? '' : ` · ${b.category}`}</small>{isInvestment(b) && <span className="tag invest">Inversión</span>}</td><td>{b.description}{b.createdBy && <small>Registró {b.createdBy}</small>}</td><td>{money(b.amount)}</td><td>{b.pending ? <span className="tag">Pendiente {money(b.pending)}</span> : <span className="tag ok">Pagado</span>}</td></tr>)}
+        {list.slice(0, 60).map(b => <tr key={b.id}><td>{shortDay(b.date)}</td><td><strong>{b.vendor}</strong><small>{b.reference || 'Sin número'}{isInvestment(b) ? '' : ` · ${b.category}`}</small>{isInvestment(b) && <span className="tag invest">Inversión</span>}</td><td>{b.description}{b.investor && <small>Puso el dinero: <b>{b.investor}</b></small>}{b.createdBy && <small>Registró {b.createdBy}</small>}</td><td>{money(b.amount)}</td><td>{b.pending ? <span className="tag">Pendiente {money(b.pending)}</span> : <span className="tag ok">{b.paidByInvestor ? 'Pagado por el accionista' : 'Pagado'}</span>}</td></tr>)}
       </tbody></table>{!list.length && <p className="empty">Aún no hay gastos registrados desde la caja.</p>}</div>
     </section>
   </div>;

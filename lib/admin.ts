@@ -9,7 +9,13 @@ export const categories=['Arriendo','Servicios públicos','Nómina','Insumos de 
 export const INVESTMENT='Inversión';
 export const isInvestment=(b:{category:string})=>b.category===INVESTMENT;
 export const categoryLabel=(c:string)=>c===INVESTMENT?'Inversión (equipos, muebles, adecuaciones)':c;
-export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string};
+/** Accionista que puso el dinero de una inversión (obligatorio en las inversiones). */
+const investorOf=(c:Command)=>{const n=String(c.investor??'').trim().replace(/\s+/g,' ');check(n.length>=2&&n.length<=120,'Escribe el nombre del accionista que puso el dinero.');return n;};
+/** Nombres de accionistas ya usados, para sugerirlos al registrar. */
+export const knownInvestors=(bills:{investor?:string}[])=>[...new Set(bills.map(b=>b.investor?.trim()).filter((x):x is string=>!!x))].sort((x,y)=>x.localeCompare(y,'es'));
+/** Inversiones del periodo agrupadas por accionista. */
+export function investmentsByInvestor(bills:Bill[]){const m=new Map<string,number>();for(const b of bills)if(!b.cancelled&&isInvestment(b)){const k=b.investor?.trim()||'Sin accionista';m.set(k,(m.get(k)??0)+b.amount);}return [...m].map(([name,amount])=>({name,amount})).sort((x,y)=>y.amount-x.amount);}
+export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string;investor?:string;paidByInvestor?:boolean};
 export type Account={id:string;name:string;opening:number;date:string};
 export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
 export type Recurring={id:string;vendor:string;category:string;description:string;amount:number;dueDay:number};
@@ -23,7 +29,7 @@ const category=z.enum(categories);
 function check(v:unknown,msg:string):asserts v{if(!v)throw Error(msg);}
 export function balance(a:Admin,id:string){const acc=a.accounts.find(x=>x.id===id);return (acc?.opening||0)+a.entries.filter(x=>x.accountId===id).reduce((n,x)=>n+x.amount,0);}
 export function paid(a:Admin,billId:string){return -a.entries.filter(x=>x.billId===billId).reduce((n,x)=>n+x.amount,0);}
-export function outstanding(a:Admin,b:Bill){return b.cancelled||b.paidOutside?0:b.amount-paid(a,b.id);}
+export function outstanding(a:Admin,b:Bill){return b.cancelled||b.paidOutside||b.paidByInvestor?0:b.amount-paid(a,b.id);}
 export function adminCommand(s:State,c:Command,now:string):string|undefined{
  const a=s.admin??=emptyAdmin(),id=()=>crypto.randomUUID();let entityId:string|undefined;
  const dated=()=>{const d=date.parse(c.date);check(d<=day(now),'No puedes registrar un movimiento futuro.');return d;};
@@ -34,12 +40,17 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
   const e:Entry={id:id(),date:d,accountId,amount:value,kind,reference,billId};a.entries.unshift(e);return e;
  };
  switch(c.type){
- case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');entityId=bill(v);break;}
+ case 'admin-bill':{const v=z.object({date,due:date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paidBy:z.enum(['pendiente','accionista']).optional()}).parse(c);dated();check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este tercero y número de soporte.');
+  const inv=isInvestment(v)?investorOf(c):undefined;check(v.paidBy!=='accionista'||inv,'Solo una inversión puede quedar pagada por el accionista.');
+  const {paidBy,...rest}=v;entityId=bill({...rest,...(inv?{investor:inv}:{}),...(inv&&paidBy==='accionista'?{paidByInvestor:true}:{})});break;}
  case 'expense':{
   // Factura de gasto registrada desde el POS por la caja de la sede; puede pagarse con el efectivo de la caja.
-  const v=z.object({date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paid:z.enum(['caja','pendiente'])}).parse(c);dated();
+  const v=z.object({date,category,vendor:text,reference:z.string().trim().max(100),description:text,amount:positive,paid:z.enum(['caja','pendiente','accionista'])}).parse(c);dated();
+  // Inversión: se registra el accionista que puso el dinero; la paga él directamente o queda pendiente.
+  const inv=isInvestment(v)?investorOf(c):undefined;
+  check(inv?v.paid!=='caja':v.paid!=='accionista',inv?'Una inversión la paga el accionista o queda por pagar; no sale del efectivo de la caja.':'Solo una inversión puede quedar pagada por el accionista.');
   check(!v.reference||!a.bills.some(b=>!b.cancelled&&b.vendor.toLowerCase()===v.vendor.toLowerCase()&&b.reference.toLowerCase()===v.reference.toLowerCase()),'Ya existe un gasto con este proveedor y número de factura.');
-  const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||'')});
+  const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||''),...(inv?{investor:inv}:{}),...(v.paid==='accionista'?{paidByInvestor:true}:{})});
   if(v.paid==='caja')entry('pos',-v.amount,v.date,'Pago',`Gasto ${v.vendor}${v.reference?` · ${v.reference}`:''}`,billId);
   entityId=billId;break;}
  case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(!b.paidOutside,'Este gasto viene de Loggro y ya está pagado; se conserva como histórico.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}
@@ -75,7 +86,7 @@ export function rangeReport(s:State,r:Range,source:SalesSource,today:string){
  const cos=costOfSales(cur,costOf),prevCos=costOfSales(prev,costOf);
  const billsIn=(rr:Range,investment=false)=>a.bills.filter(b=>!b.cancelled&&isInvestment(b)===investment&&inRange(rr,b.date));
  const expenses=billsIn(r).reduce((n,b)=>n+b.amount,0),prevExpenses=billsIn(prevRange).reduce((n,b)=>n+b.amount,0);
- const investments=billsIn(r,true).reduce((n,b)=>n+b.amount,0),prevInvestments=billsIn(prevRange,true).reduce((n,b)=>n+b.amount,0);
+ const investments=billsIn(r,true).reduce((n,b)=>n+b.amount,0),prevInvestments=billsIn(prevRange,true).reduce((n,b)=>n+b.amount,0),investors=investmentsByInvestor(billsIn(r,true));
  const purchases=(s.purchases||[]).filter(p=>!p.cancelledAt&&inRange(r,p.date));
  // Mermas: productos dañados o vencidos que salieron del inventario, al costo de compra del día.
  const losses=(rr:Range)=>{let value=0,units=0,uncosted=0;for(const m of s.stockMoves||[]){if(m.kind!=='salida'||m.reason!==DAMAGE||!inRange(rr,m.date))continue;for(const l of m.lines){const u=costOf(l,day(m.date));units+=-l.qty;if(u)value+=u.unit*-l.qty;else uncosted+=-l.qty;}}return {value,units,uncosted};};
@@ -84,7 +95,7 @@ export function rangeReport(s:State,r:Range,source:SalesSource,today:string){
  const months=wholeMonths(r,today);let verified:number|null=null;
  if(months){let total=0,complete=true;for(const m of months)for(const src of source==='all'?['loggro','trial'] as const:[source]){const sold=all.some(x=>(src==='loggro')===(x.source==='loggro')&&day(x.date).startsWith(m)&&inRange(r,x.date));const c=a.costs[src+'|'+m];if(c)total+=c.amount;else if(sold)complete=false;}verified=complete&&total>0?total:null;}
  return {revenue:cos.revenue,count:cur.length,prevRevenue:prevCos.revenue,prevRange,cost:cos.cost,coverage:cos.coverage,fromPurchases:cos.fromPurchases,fromPortions:cos.fromPortions,fromCatalog:cos.fromCatalog,uncovered:cos.uncovered,uncoveredProducts:cos.uncoveredProducts,
-  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,investments,prevInvestments,losses:loss.value,lossUnits:loss.units,lossUncosted:loss.uncosted,prevLosses:prevLoss.value,result:cos.revenue-cos.cost-expenses-loss.value,prevResult:prevCos.revenue-prevCos.cost-prevExpenses-prevLoss.value,
+  grossProfit:cos.revenue-cos.cost,prevGrossProfit:prevCos.revenue-prevCos.cost,expenses,prevExpenses,investments,prevInvestments,investors,losses:loss.value,lossUnits:loss.units,lossUncosted:loss.uncosted,prevLosses:prevLoss.value,result:cos.revenue-cos.cost-expenses-loss.value,prevResult:prevCos.revenue-prevCos.cost-prevExpenses-prevLoss.value,
   verifiedResult:verified===null||!months?null:cos.revenue-verified-expenses-loss.value,verifiedCost:verified,months,
   payments:a.entries.filter(e=>e.billId&&inRange(r,e.date)).reduce((n,e)=>n-e.amount,0),pending:a.bills.reduce((n,b)=>n+outstanding(a,b),0),
   purchasesTotal:purchases.reduce((n,p)=>n+p.total,0),purchasesCount:purchases.length};

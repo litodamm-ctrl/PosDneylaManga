@@ -4,7 +4,7 @@ import {initialState, applyCommand, expectedCash, shiftSalesTotals, openShift, t
 import {shiftReport} from '../lib/shift-report';
 import {paymentMethods} from '../lib/receipt';
 import {byMethod, salesRecords} from '../lib/performance';
-import {rangeReport} from '../lib/admin';
+import {rangeReport, outstanding} from '../lib/admin';
 
 const T = '2026-12-07T15:00:00.000Z';
 const money = (n: number) => `$ ${n}`;
@@ -57,9 +57,32 @@ test('investment expenses are shown apart from operating expenses', () => {
   let s: State = initialState();
   const run = (c: Command) => { s = applyCommand(s, {actor: 'centro', ...c}, crypto.randomUUID(), T).state; };
   run({type: 'expense', date: '2026-12-07', category: 'Insumos de operación', vendor: 'Tienda', reference: '', description: 'Hielo', amount: 20000, paid: 'pendiente'});
-  run({type: 'expense', date: '2026-12-07', category: 'Inversión', vendor: 'Almacén', reference: 'F-1', description: 'Nevera vertical', amount: 2500000, paid: 'pendiente'});
+  run({type: 'expense', date: '2026-12-07', category: 'Inversión', vendor: 'Almacén', reference: 'F-1', description: 'Nevera vertical', amount: 2500000, paid: 'accionista', investor: '  David  '});
+  run({type: 'admin-bill', date: '2026-12-06', due: '2026-12-20', category: 'Inversión', vendor: 'Carpintería', reference: '', description: 'Mesa de trabajo', amount: 800000, paidBy: 'pendiente', investor: 'Sary'});
   const r = rangeReport(s, {from: '2026-12-01', to: '2026-12-07'}, 'all', '2026-12-07');
   assert.equal(r.expenses, 20000);
-  assert.equal(r.investments, 2500000);
+  assert.equal(r.investments, 3300000);
+  assert.deepEqual(r.investors, [{name: 'David', amount: 2500000}, {name: 'Sary', amount: 800000}]);
   assert.equal(r.result, r.grossProfit - 20000 - r.losses);
+  const a = s.admin!, nevera = a.bills.find(b => b.description === 'Nevera vertical')!, mesa = a.bills.find(b => b.description === 'Mesa de trabajo')!;
+  assert.equal(nevera.investor, 'David');
+  assert.equal(nevera.paidByInvestor, true);
+  assert.equal(outstanding(a, nevera), 0);
+  assert.equal(mesa.paidByInvestor, undefined);
+  assert.equal(outstanding(a, mesa), 800000);
+  // El gasto de operación no guarda accionista.
+  assert.equal(a.bills.find(b => b.description === 'Hielo')!.investor, undefined);
+});
+
+test('an investment needs the shareholder and cannot come out of the cash drawer', () => {
+  let s: State = initialState();
+  s = applyCommand(s, {actor: 'centro', type: 'open', operator: 'LAURA', base: 100000}, 'o', T).state;
+  const exp = (extra: Record<string, unknown>) => applyCommand(s, {actor: 'centro', type: 'expense', date: '2026-12-07', category: 'Inversión', vendor: 'Almacén', reference: '', description: 'Horno', amount: 900000, paid: 'accionista', ...extra}, crypto.randomUUID(), T);
+  assert.throws(() => exp({}), /accionista que puso el dinero/);
+  assert.throws(() => exp({investor: 'D'}), /accionista que puso el dinero/);
+  assert.throws(() => exp({investor: 'David', paid: 'caja'}), /no sale del efectivo de la caja/);
+  assert.throws(() => applyCommand(s, {actor: 'centro', type: 'expense', date: '2026-12-07', category: 'Mantenimiento', vendor: 'X', reference: '', description: 'Arreglo', amount: 1000, paid: 'accionista'}, 'm', T), /Solo una inversión/);
+  assert.throws(() => applyCommand(s, {type: 'admin-bill', date: '2026-12-07', due: '2026-12-07', category: 'Inversión', vendor: 'X', reference: '', description: 'Vitrina', amount: 1000}, 'b', T), /accionista que puso el dinero/);
+  const ok = exp({investor: 'David'}).state;
+  assert.equal(ok.movements.length, 0); // no tocó la caja
 });
