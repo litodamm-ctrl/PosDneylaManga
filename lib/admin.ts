@@ -15,12 +15,16 @@ const investorOf=(c:Command)=>{const n=String(c.investor??'').trim().replace(/\s
 export const knownInvestors=(bills:{investor?:string}[])=>[...new Set(bills.map(b=>b.investor?.trim()).filter((x):x is string=>!!x))].sort((x,y)=>x.localeCompare(y,'es'));
 /** Inversiones del periodo agrupadas por accionista. */
 export function investmentsByInvestor(bills:Bill[]){const m=new Map<string,number>();for(const b of bills)if(!b.cancelled&&isInvestment(b)){const k=b.investor?.trim()||'Sin accionista';m.set(k,(m.get(k)??0)+b.amount);}return [...m].map(([name,amount])=>({name,amount})).sort((x,y)=>y.amount-x.amount);}
-export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string;investor?:string;paidByInvestor?:boolean};
+export type Bill={id:string;date:string;due:string;category:string;vendor:string;reference:string;description:string;amount:number;cancelled?:string;origin?:string;paidOutside?:string;createdBy?:string;investor?:string;paidByInvestor?:boolean;number?:string;createdAt?:string;cashier?:string};
 export type Account={id:string;name:string;opening:number;date:string};
 export type Entry={id:string;date:string;accountId:string;amount:number;kind:string;reference:string;billId?:string;reversed?:string;reverses?:string};
 export type Recurring={id:string;vendor:string;category:string;description:string;amount:number;dueDay:number};
 export type Payroll={id:string;employee:string;month:string;gross:number;deductions:number;employer:number;billIds:string[];cancelled?:string};
 export type Admin={bills:Bill[];accounts:Account[];entries:Entry[];recurring:Recurring[];payroll:Payroll[];budgets:Record<string,number>;costs:Record<string,{amount:number;reference:string}>};
+/** Consecutivo del comprobante de egreso de los gastos registrados desde la caja (CE-00001…). Los anteriores a la numeración
+ * toman su puesto por orden de registro (las facturas se guardan de la más nueva a la más vieja y no se borran). */
+export function expenseNumber(bills:Bill[],b:Bill){if(b.number)return b.number;const pos=bills.filter(x=>x.origin==='pos');const i=pos.findIndex(x=>x.id===b.id);return i<0?'':`CE-${String(pos.length-i).padStart(5,'0')}`;}
+const nextExpenseNumber=(bills:Bill[])=>{const pos=bills.filter(x=>x.origin==='pos');return `CE-${String(Math.max(pos.length,...pos.map(x=>Number(x.number?.slice(3))||0))+1).padStart(5,'0')}`;};
 export const emptyAdmin=():Admin=>({bills:[],accounts:[],entries:[],recurring:[],payroll:[],budgets:{},costs:{}});
 const amount=z.number().int().min(0).max(1e9),positive=amount.min(1),text=z.string().trim().min(1).max(200);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T12:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;});
@@ -51,7 +55,8 @@ export function adminCommand(s:State,c:Command,now:string):string|undefined{
   // Inversión: se registra el accionista que puso el dinero; la paga él directamente o queda pendiente.
   const inv=isInvestment(v)?investorOf(c):undefined;noDuplicate(v,inv,'proveedor');
   check(inv?v.paid!=='caja':v.paid!=='accionista',inv?'Una inversión la paga el accionista o queda por pagar; no sale del efectivo de la caja.':'Solo una inversión puede quedar pagada por el accionista.');
-  const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||''),...(inv?{investor:inv}:{}),...(v.paid==='accionista'?{paidByInvestor:true}:{})});
+  const cashier=v.paid==='caja'?openShift(s)?.operator:undefined;
+  const billId=bill({date:v.date,due:v.date,category:v.category,vendor:v.vendor,reference:v.reference,description:v.description,amount:v.amount,origin:'pos',createdBy:String(c.actor||''),number:nextExpenseNumber(a.bills),createdAt:now,...(cashier?{cashier}:{}),...(inv?{investor:inv}:{}),...(v.paid==='accionista'?{paidByInvestor:true}:{})});
   if(v.paid==='caja')entry('pos',-v.amount,v.date,'Pago',`Gasto ${v.vendor}${v.reference?` · ${v.reference}`:''}`,billId);
   entityId=billId;break;}
  case 'admin-cancel':{const b=a.bills.find(x=>x.id===c.id);check(b&&!b.cancelled,'Gasto no disponible.');check(!b.paidOutside,'Este gasto viene de Loggro y ya está pagado; se conserva como histórico.');check(paid(a,b.id)===0,'Reintegra los pagos antes de anular el gasto.');check(!b.origin?.startsWith('payroll:'),'La nómina registrada se conserva como soporte; revisa sus valores antes de crearla.');b.cancelled=text.parse(c.reason);entityId=b.id;break;}

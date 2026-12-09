@@ -216,3 +216,10 @@
 .install-app:hover{background:#f1dde3}
 .install-login{margin-top:10px}
 @media(max-width:600px){.install-app{font-size:10px;padding:5px 8px;gap:4px}}
+
+/* Tirilla del gasto (comprobante de egreso) */
+.expense-actions{display:flex;gap:10px;flex-wrap:wrap}
+.expense-actions button{display:inline-flex;align-items:center;gap:7px}
+.expense-print{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:12px;white-space:nowrap}
+.expense-receipt .ex-concept{font-size:12px!important;margin:2px 0 8px!important;overflow-wrap:anywhere}
+.expense-receipt .sr-sums p>span:last-child{white-space:normal;text-align:right;max-width:62%}
