@@ -58,6 +58,7 @@ export default function POS(){
  function printExpense(row:ExpenseRow,auto:boolean){setExpenseReceipt({row,auto});setModal('expense');}
  // Sin conexión: cola de operaciones guardadas en este equipo y datos aplicados encima.
  const [queue,setQueue]=useState<QueueItem[]>([]),[online,setOnline]=useState(true),[syncBusy,setSyncBusy]=useState(false),[savedAt,setSavedAt]=useState(''),[updateReady,setUpdateReady]=useState(false);
+ const historyRef=useRef<Pick<State,'loggro'|'loggroExtra'>>({});
  const lockRef=useRef(false),revisionRef=useRef(0),syncing=useRef(false),lastSync=useRef(0),wasOnline=useRef(true);
  const derived=useMemo(()=>withQueue(serverData,queue),[serverData,queue]),data=derived.state;
  const [modal,setModal]=useState(''),[moveKind,setMoveKind]=useState<'salida'|'ingreso'|'porcionado'>('salida'),[selectedProduct,setSelectedProduct]=useState<Product|null>(null),[selectedSale,setSelectedSale]=useState<Sale|null>(null),[selectedOrder,setSelectedOrder]=useState<Order|null>(null),[importRows,setImportRows]=useState<Omit<Product,'id'>[]>([]);
@@ -82,7 +83,9 @@ export default function POS(){
  const visibleProducts=(category==='Más vendidos'?featuredProducts(data):data.products).filter(p=>p.active&&(category==='Todos'||category==='Más vendidos'||p.category===category)&&`${p.name} ${p.code}`.toLowerCase().includes(search.toLowerCase()));
  const categories=['Más vendidos','Todos',...Array.from(new Set(data.products.filter(p=>p.active).map(p=>p.category)))];
  function setRev(n:number){revisionRef.current=n;setRevision(n);}
- function applySession(c:CachedSession,first:boolean){setData(c.state);setRev(c.revision);setUser(c.user);setRole(c.role);setSede(c.sede);setSedes(c.sedes||[]);rememberSede(c.sede);setQueue(loadQueue(c.sede));setPosLogin(false);setMustChange(false);if(first)setView(c.role==='comercial'?'Vender':'Resumen');setReady(true);setError('');}
+ /** El historial de Loggro solo llega al cargar; si el servidor responde historyKept, se conserva el que ya está en pantalla. */
+ function fromServer(b:{state:State;historyKept?:boolean}):State{if(b.historyKept)return {...b.state,loggro:historyRef.current.loggro,loggroExtra:historyRef.current.loggroExtra};historyRef.current={loggro:b.state.loggro,loggroExtra:b.state.loggroExtra};return b.state;}
+ function applySession(c:CachedSession,first:boolean){historyRef.current={loggro:c.state.loggro,loggroExtra:c.state.loggroExtra};setData(c.state);setRev(c.revision);setUser(c.user);setRole(c.role);setSede(c.sede);setSedes(c.sedes||[]);rememberSede(c.sede);setQueue(loadQueue(c.sede));setPosLogin(false);setMustChange(false);if(first)setView(c.role==='comercial'?'Vender':'Resumen');setReady(true);setError('');}
  function remember(state:State,rev:number){cacheSession({state,revision:rev,user,role,sede,sedes,savedAt:new Date().toISOString()});}
  /** Sin internet: se abre con los últimos datos guardados en este equipo. */
  function goOffline(want:string,first:boolean,reason?:string){setOnline(false);const c=cachedSession(want||savedSede());if(c){applySession(c,first);setSavedAt(c.savedAt);}else setError(reason||'Sin conexión y sin datos guardados en este equipo. Conéctate a internet para empezar.');}
@@ -141,9 +144,9 @@ export default function POS(){
   setBusy(true);setError('');const key=JSON.stringify(command);if(pending.current?.key!==key)pending.current={key,id:crypto.randomUUID()};const requestId=pending.current.id;let res:Response;
   try{res=await fetchWithTimeout('/api/pos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sede,revision:revisionRef.current,requestId,command})},15000);}
   catch{setBusy(false);setOnline(false);if(queueable)return enqueue(command,message,requestId);setError('Se perdió la conexión y no se confirmó el guardado. Reintenta cuando vuelva el internet.');return null;}
-  try{const b=await res.json() as {error:string;state:State;revision:number;user:string;role:string;posLogin?:boolean;mustChange?:boolean;entityId:string;pendingClosing?:ClosingRecord};
-   if(!res.ok){if(res.status>=500&&queueable){setBusy(false);setOnline(false);return enqueue(command,message,requestId);}if(b.posLogin){setReady(false);setPosLogin(true);}if(b.pendingClosing)showClosing(b.pendingClosing.report,b.pendingClosing.prints,{auto:false,lock:false,next:'open'});if(b.state){setData(b.state);setRev(b.revision);}else if(res.status===409){await load();}if(res.status<500)pending.current=null;throw new Error(b.error);}
-   setData(b.state);setRev(b.revision);remember(b.state,b.revision);pending.current=null;setToast(message);return b as {state:State;entityId:string};}
+  try{const b=await res.json() as {error:string;state:State;revision:number;user:string;role:string;posLogin?:boolean;mustChange?:boolean;entityId:string;pendingClosing?:ClosingRecord;historyKept?:boolean};
+   if(!res.ok){if(res.status>=500&&queueable){setBusy(false);setOnline(false);return enqueue(command,message,requestId);}if(b.posLogin){setReady(false);setPosLogin(true);}if(b.pendingClosing)showClosing(b.pendingClosing.report,b.pendingClosing.prints,{auto:false,lock:false,next:'open'});if(b.state){setData(fromServer(b));setRev(b.revision);}else if(res.status===409){await load();}if(res.status<500)pending.current=null;throw new Error(b.error);}
+   const next=fromServer(b);setData(next);setRev(b.revision);remember(next,b.revision);pending.current=null;setToast(message);return {...b,state:next} as {state:State;entityId:string};}
   catch(e){setError(e instanceof Error?e.message:'No se confirmó el guardado. Reintenta la misma operación.');return null;}finally{setBusy(false);}}
  /** Envía en orden lo guardado sin conexión. La cola en localStorage es la fuente: se relee después de cada envío. */
  async function sync(force=false){
@@ -154,8 +157,8 @@ export default function POS(){
   try{for(;;){
    const item=loadQueue(sede).find(q=>q.status==='pending');if(!item)break;let res:Response;
    try{res=await fetchWithTimeout('/api/pos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sede,revision:revisionRef.current,requestId:item.requestId,command:queuedCommand(item)})},20000);}catch{setOnline(false);break;}
-   const b=await res.json().catch(()=>({})) as {error?:string;state?:State;revision?:number;posLogin?:boolean};
-   if(res.ok&&b.state){update(item.requestId,()=>null);setData(b.state);setRev(b.revision??revisionRef.current);remember(b.state,b.revision??revisionRef.current);sent++;continue;}
+   const b=await res.json().catch(()=>({})) as {error?:string;state?:State;revision?:number;posLogin?:boolean;historyKept?:boolean};
+   if(res.ok&&b.state){update(item.requestId,()=>null);const next=fromServer({state:b.state,historyKept:b.historyKept});setData(next);setRev(b.revision??revisionRef.current);remember(next,b.revision??revisionRef.current);sent++;continue;}
    if(res.status===401||b.posLogin){setReady(false);setPosLogin(true);break;}
    if(res.status>=500||res.status===409){if(res.status>=500)update(item.requestId,x=>{const tries=(x.tries??0)+1;return tries>=3?{...x,tries,status:'error',error:b.error||'El servidor no respondió.'}:{...x,tries};});break;}
    update(item.requestId,x=>({...x,status:'error',error:b.error||'No se pudo registrar.'}));

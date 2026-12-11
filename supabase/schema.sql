@@ -10,6 +10,10 @@ create table if not exists public.pos_state (
   updated_at text not null
 );
 
+-- Historial importado de Loggro de la sede, aparte del estado vivo para que cada venta no lo reescriba.
+-- La app lo llena sola la próxima vez que guarda; mientras la columna no exista, sigue guardando todo junto.
+alter table public.pos_state add column if not exists history text;
+
 -- Copias importadas desde Loggro, por sede.
 create table if not exists public.loggro_imports (
   batch_id text primary key,

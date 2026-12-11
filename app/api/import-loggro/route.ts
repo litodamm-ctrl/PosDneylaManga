@@ -1,6 +1,6 @@
 import {validateSnapshot} from '../../../lib/loggro';
 import {mergeExtra, validateExtra} from '../../../lib/loggro-extra';
-import type {State} from '../../../lib/pos';
+import {readState, saveState} from '../../../lib/state-store';
 import {z} from 'zod';
 import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
 import {isSede, type SedeId} from '../../../lib/sedes';
@@ -52,13 +52,12 @@ async function importExtra(sede: SedeId, raw: unknown) {
   if (sede !== 'centro') return json({error: `Este archivo es de «${x.business}». Cámbiate a la sede Centro Histórico para importarlo.`}, 400);
   // Dos intentos por si otra pestaña guardó una venta al mismo tiempo.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const row = check(await db().from('pos_state').select('revision,payload').eq('sede', sede).maybeSingle()) as {revision: number; payload: string} | null;
-    const state = row ? (JSON.parse(row.payload) as State) : null;
+    const row = await readState(sede);
+    const state = row?.state ?? null;
     if (!row || !state?.loggro) return json({error: 'Primero importa la copia principal de Loggro y abre el POS de esta sede.'}, 409);
     if (state.loggroExtra?.batches.includes(x.batchId)) return json({error: 'Este complemento ya fue importado.'}, 409);
     const next = mergeExtra(state, x);
-    const saved = check(await db().from('pos_state').update({payload: JSON.stringify(next), revision: row.revision + 1, updated_at: new Date().toISOString()}).eq('sede', sede).eq('revision', row.revision).select('revision')) as unknown[];
-    if (!saved.length) continue;
+    if (!(await saveState(sede, next, row)).saved) continue;
     check(await db().from('loggro_imports').upsert({batch_id: EXTRA_PREFIX + x.batchId, sede, payload: JSON.stringify(x), imported_at: new Date().toISOString()}, {onConflict: 'batch_id', ignoreDuplicates: true}));
     const done = next.audit[0]?.detail.split('. ')[0].split(' · ') ?? [];
     return json({ok: true, kind: 'complemento', sede, batchId: x.batchId, done, issues: next.loggroExtra?.issues.length ?? 0});
@@ -76,8 +75,8 @@ export async function POST(req: Request) {
     if (raw && raw.kind === 'complemento') return await importExtra(a.sede, raw);
     const s = validateSnapshot(raw);
     if (a.sede !== 'centro') return json({error: `Este archivo es de «${s.business}». Cámbiate a la sede Centro Histórico para importarlo.`}, 400);
-    const state = check(await db().from('pos_state').select('payload').eq('sede', a.sede).maybeSingle()) as {payload: string} | null;
-    if (state && JSON.parse(state.payload).loggro) return json({error: 'Esta sede ya tiene una copia de Loggro importada. Para clientes, gastos o movimientos, carga un complemento.'}, 409);
+    const current = await readState(a.sede);
+    if (current?.state.loggro) return json({error: 'Esta sede ya tiene una copia de Loggro importada. Para clientes, gastos o movimientos, carga un complemento.'}, 409);
     check(await db().from('loggro_imports').upsert({batch_id: s.batchId, sede: a.sede, payload: JSON.stringify(s), imported_at: new Date().toISOString()}, {onConflict: 'batch_id', ignoreDuplicates: true}));
     return json({ok: true, sede: a.sede, batchId: s.batchId, summary: s.summary, issues: s.issues.length});
   } catch (e) {

@@ -1,8 +1,8 @@
 import {z} from 'zod';
 import {resolveSede, sameOrigin, session} from '../../../lib/pos-auth';
 import {ensureClosings, getClosing, latestClosing, listClosings, recordPrint, unprintedClosing} from '../../../lib/closings';
-import {check, db, DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
-import type {State} from '../../../lib/pos';
+import {DatabaseNotConfiguredError, DbError} from '../../../lib/supabase';
+import {readState as readStored} from '../../../lib/state-store';
 import type {SedeId} from '../../../lib/sedes';
 
 export const dynamic = 'force-dynamic';
@@ -20,8 +20,7 @@ function failure(e: unknown) {
 }
 
 async function readState(sede: SedeId) {
-  const row = check(await db().from('pos_state').select('payload').eq('sede', sede).maybeSingle()) as {payload: string} | null;
-  return row ? JSON.parse(row.payload) as State : null;
+  return (await readStored(sede))?.state ?? null;
 }
 
 /** Día local de Colombia (YYYY-MM-DD) → instante UTC de su medianoche. */
